@@ -7,12 +7,13 @@
 # uses, with the least-privilege policy build/policies/station.json, and lets
 # the station obtain SHORT-LIVED credentials for it:
 #
-#   workstation/8_create_station-role.sh ec2
-#       EC2 instance profile IoTFleetStationProfile; attach it to the station instance.
 #   workstation/8_create_station-role.sh rolesanywhere <rolesanywhere-ca.pem>
-#       On-premises VM: IAM Roles Anywhere trust anchor (the CA that
+#       The default: IAM Roles Anywhere trust anchor (the CA that
 #       mgt-station/install.sh created, /etc/iot-fleet/rolesanywhere-ca.pem) and a
 #       profile. Put the printed ARNs into station.env (RA_*).
+#   workstation/8_create_station-role.sh ec2
+#       The option, for a station on EC2: instance profile IoTFleetStationProfile;
+#       attach it to the station instance.
 #
 # No access keys are created. Safe to re-run (updates the policy).
 set -euo pipefail

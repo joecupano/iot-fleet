@@ -27,7 +27,7 @@ Related documents: [SECURITY-MODEL.md](SECURITY-MODEL.md) explains the keys, rol
 | Machine | What it is | Who uses it | Holds |
 |---|---|---|---|
 | **Administrator workstation** | your own Ubuntu laptop, desktop or VM | the person setting up AWS and the management station | your personal AWS sign-in (short-lived), build tools, a clone of this repository |
-| **Management station** | a dedicated Ubuntu 24.04 server or VM (EC2 or on-premises) | administrators, through `iotctl` only | the fleet's secrets and its AWS role. No build tools, no personal AWS credentials |
+| **Management station** | a dedicated Ubuntu 24.04 server or VM (on-premises or EC2) | administrators, through `iotctl` only | the fleet's secrets and its AWS role. No build tools, no personal AWS credentials |
 | **Edge devices (Raspberry Pi, Intel NUC)** | the edge devices in the field | nobody logs in directly | each device's own private key, created on the device |
 
 ## Order at a glance
@@ -260,7 +260,7 @@ Steps in this part, and the script each one runs:
 - **Where:** on the administrator workstation, from your clone of this repository (Step 1.2). Not AWS CloudShell: the scripts expect the `fleet` and `fleet-org` profiles from Step 3.2. Do **not** run them on the management station: it never holds administrator credentials, only the least-privilege `IoTFleetStationRole` that Step 3.9 creates. The scripts refuse to run there.
 - **What you need:** Part 2 finished, the base tools and the clone, and a browser for the AWS sign-in in Step 3.2. Nothing here touches a device.
 - **Order:** do Steps 3.1 to 3.3, then **3.4 (`workstation/setup-org.sh`) before 3.5**: it needs `workstation/env.sh` from Step 3.3 to know the fleet account, and Steps 3.5 onwards then run under its guardrails.
-- **Step 3.9 depends on where the management station runs.** On **EC2**, run it now, then continue to Part 4. On an **on-premises VM (Roles Anywhere)**, skip it: it needs the station's own CA certificate, which the station creates when it is installed. Step 4.5 runs it.
+- **Step 3.9 depends on how the management station gets its AWS role.** With **IAM Roles Anywhere (the default)**, skip it: it needs the station's own CA certificate, which the station creates when it is installed. Step 4.5 runs it. On **EC2 (the option)**, run it now, then continue to Part 4.
 - **Step 3.10 doesn't depend on the management station.** Run it after Step 3.8 (or 3.9), before Part 4, so the alerts are working while you build the station.
 - **Interactive steps:** only 3.1 (your `sudo` password) and 3.2 (the browser sign-in). Steps 3.4 and 3.10 take the alert email address as an argument. The rest ask nothing: they read `workstation/env.sh` and your `fleet` SSO session. All can be re-run safely. Each stops at the first error. The scripts, and the profiles Step 3.2 creates, turn off the AWS CLI pager. If a command you type yourself ends at a `:` prompt (a profile made before this change), that is the pager: press `q`, and run `aws configure set cli_pager "" --profile fleet` (and `--profile fleet-org`) to stop it. Some print little on success, so check AWS or re-run to confirm.
 
@@ -408,16 +408,16 @@ Run it now, after Step 3.3 and before Step 3.5. It needs both profiles signed in
   - Existing groups are left unchanged.
 - **Asks:** nothing.
 - **Creates in AWS:** empty thing groups, tagged `fleet=iot-fleet`.
-- **Next:** EC2 station, Step 3.9. **On-premises (Roles Anywhere) station, skip Step 3.9 and go to Step 3.10.**
+- **Next:** Roles Anywhere (default): **skip Step 3.9 and go to Step 3.10.** EC2 option: Step 3.9.
 
 ### Step 3.9: Create the management station's AWS role
 
-> **Decide first: where will the management station run?**
+> **Decide first: how will the management station get its AWS role?**
 >
-> - **On EC2:** do this step now.
-> - **On an on-premises VM (IAM Roles Anywhere): SKIP this step and go to Step 3.10.** The step needs the station's own CA certificate, which doesn't exist until you install the station in Part 4. **Step 4.5 runs this script for you.** Nothing is missing if you skip it now.
+> - **IAM Roles Anywhere (the default, for any VM or server): SKIP this step and go to Step 3.10.** The step needs the station's own CA certificate, which doesn't exist until you install the station in Part 4. **Step 4.5 runs this script for you.** Nothing is missing if you skip it now.
+> - **On EC2 (the option):** do this step now.
 
-> **Where:** workstation · **Account:** fleet · **Needs:** Step 3.8. **EC2 station: do it now. On-premises station: skip; Step 4.5 does it** · **Done when:** EC2: the script prints a reminder to attach `IoTFleetStationProfile` to the instance. On-premises: nothing to do now
+> **Where:** workstation · **Account:** fleet · **Needs:** Step 3.8. **Roles Anywhere (default): skip; Step 4.5 does it. EC2 option: do it now** · **Done when:** EC2: the script prints a reminder to attach `IoTFleetStationProfile` to the instance. Roles Anywhere: nothing to do now
 
 - **Run:** `workstation/8_create_station-role.sh ec2` or `workstation/8_create_station-role.sh rolesanywhere ca.pem`
 - **Does:** creates the IAM role `IoTFleetStationRole` with the least-privilege policy `workstation/build/policies/station.json` (no IAM access, no policy authoring, and SSH tunnels to `edge-*` only). It then lets the management station obtain short-lived credentials for that role. Which form you run depends on where the management station lives:
@@ -510,7 +510,7 @@ Keep this file in the clone: it is the master copy. `install.sh` copies it to `/
 | `DEVICE_EXTRA_BUCKETS` (optional) | AWS-owned S3 buckets Greengrass downloads AWS-provided component artifacts from, comma-separated. Leave unset at first; the lab shows the names ([TESTING.md](TESTING.md)) | the SNI log after the first Base deployment |
 | `EDGE_NETWORKS` | the networks the edge devices connect from, as comma-separated CIDRs, never `0.0.0.0/0` | your network |
 | `STATION_ENROLL_PORT` | `8884`, unless you have a reason to change it | leave as is |
-| `CRED_MODE` | `ec2` if the management station is an EC2 instance, `rolesanywhere` if it is an on-premises VM | where it runs; it must match the Step 3.9 form you use |
+| `CRED_MODE` | `rolesanywhere` (the default), or `ec2` if the management station is an EC2 instance using an instance profile | where it runs; it must match the Step 3.9 form you use |
 | `RA_TRUST_ANCHOR_ARN`, `RA_PROFILE_ARN`, `RA_ROLE_ARN` | Roles Anywhere only. **Leave them out of the first run** | printed by Step 4.5 |
 | `SUDO_NOPASSWD` | `0` (default) means administrators type their password for `sudo`; `1` skips it | your policy |
 
@@ -518,7 +518,7 @@ The IoT endpoints are not set here. `iotctl endpoints` looks them up and records
 
 ### Step 4.4: Run the installer
 
-> **Where:** management station · **Needs:** Step 4.3 · **Done when:** EC2: the run is complete. On-premises: the run ends with the expected warning
+> **Where:** management station · **Needs:** Step 4.3 · **Done when:** Roles Anywhere: the run ends with the expected warning. EC2: the run is complete
 
 ```bash
 sudo mgt-station/install.sh --env station.env

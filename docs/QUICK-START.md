@@ -15,8 +15,8 @@ The steps alone, for readers who already know AWS Organizations, IAM Identity Ce
 
 **Two paths.** The steps depend on where the management station runs:
 
-- **EC2:** `CRED_MODE=ec2`. Run Step 3.9 before you build the management station.
-- **On-premises VM:** `CRED_MODE=rolesanywhere`. Step 3.9 needs the management station's CA certificate, so it runs after the first install, as Step 4.5.
+- **IAM Roles Anywhere (default):** `CRED_MODE=rolesanywhere`. Step 3.9 needs the management station's CA certificate, so it runs after the first install, as Step 4.5.
+- **EC2 (option):** `CRED_MODE=ec2`. Run Step 3.9 before you build the management station.
 
 ## Before you start
 
@@ -93,7 +93,7 @@ workstation/9_create_access-controls.sh --alert-email <address>   # Step 3.10 fl
 
 Don't `export AWS_PROFILE=fleet-org`; `workstation/setup-org.sh` passes the profile itself. Confirm the subscription emails that Steps 3.4 and 3.10 trigger, one per region and account. Neither needs the management station, so run them now and the alerts are working while you build the station. From Step 3.4 on, the service control policy `IoTFleetGuardrails` lets only `IoTFleetStationRole` deploy, issue device certificates or open tunnels in the fleet account.
 
-### Step 3.9: The station's AWS role (EC2 only now)
+### Step 3.9: The station's AWS role (EC2 option only; Roles Anywhere runs it as Step 4.5)
 
 ```bash
 workstation/8_create_station-role.sh ec2
@@ -144,7 +144,7 @@ Edit it and replace every placeholder:
 | `STATION_EDGE_IP` | the management station's own IP address on the edge device network; devices reach the station only by this IP |
 | `EDGE_NETWORKS` | the edge device networks as comma-separated CIDRs; never `0.0.0.0/0` |
 | `STATION_ENROLL_PORT` | `8884` |
-| `CRED_MODE` | `ec2` or `rolesanywhere` |
+| `CRED_MODE` | `rolesanywhere` (default) or `ec2` |
 | `RA_*` | leave these out for now |
 | `SUDO_NOPASSWD` | `0` (the default) or `1` |
 
@@ -154,10 +154,10 @@ Edit it and replace every placeholder:
 sudo mgt-station/install.sh --env station.env
 ```
 
-- **EC2:** the install is complete. Go to Step 4.6.
-- **On-premises VM:** the run ends with a warning that AWS access isn't configured yet. That is expected. Go to Step 4.5.
+- **Roles Anywhere (default):** the run ends with a warning that AWS access isn't configured yet. That is expected. Go to Step 4.5.
+- **EC2 option:** the install is complete. Go to Step 4.6.
 
-### Step 4.5: Roles Anywhere handoff (on-premises VM only)
+### Step 4.5: Roles Anywhere handoff (default; skip on EC2)
 
 This is Step 3.9 for an on-premises station. On the **workstation**, in the cloned `iot-fleet` directory:
 

@@ -67,7 +67,7 @@ flowchart LR
 | Machine | What it is | Who uses it |
 |---|---|---|
 | **Administrator workstation** | your own Ubuntu laptop, desktop or VM | whoever sets up AWS and the management station, builds the Ubuntu 24.04 images (one per device type), package change sets, component artifacts and enrollment tokens |
-| **Management station** | a dedicated Ubuntu 24.04 server or VM (EC2 or on-premises) | administrators, through `iotctl`; it is the fleet's only control point |
+| **Management station** | a dedicated Ubuntu 24.04 server or VM (on-premises or EC2) | administrators, through `iotctl`; it is the fleet's only control point |
 | **Edge devices** | Raspberry Pi 4/5 and Intel N100 NUCs in the field, updated only through AWS IoT Greengrass and AWS IoT Jobs | nobody logs in directly |
 
 ## Documentation
