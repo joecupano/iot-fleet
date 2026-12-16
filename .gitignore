@@ -1,0 +1,27 @@
+# Generated locally; may contain account IDs, ARNs or device identities.
+# The steps write these under workstation/ (and workstation/image.sh keeps the
+# downloaded Greengrass .deb in workstation/build/; artifacts.lock IS committed).
+env.sh
+# ...but the synthetic test fixture is committed
+!tests/fixtures/env.sh
+build/
+iam/
+iot/
+enrollments/
+ssh/
+rotations/
+jobs/
+retirements/
+releases/*.history
+releases/*.canary-ok
+*.csr
+*.pem.crt
+*.key
+*.pem
+
+# Station configuration copied locally (contains account IDs)
+/station.env
+/mgt-station/station.env
+
+# Python bytecode
+__pycache__/
