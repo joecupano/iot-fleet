@@ -13,16 +13,15 @@
 #   /var/log/iot-fleet/audit.log   per-person audit trail (iotctl)
 #   /etc/iot-fleet           station.env, MQTT broker files, station-ca.pem and
 #                            rolesanywhere-ca.pem (public)
-#   /etc/iot-fleet/public    what Pi images need from the station, all public:
-#                            station-ca.pem, station-key.pub, station.conf,
-#                            host-prep.sha256 (fetched by workstation/image.sh)
+#   /etc/iot-fleet/public    what a device needs from the station, all public:
+#                            station-ca.pem, station-key.pub, station.conf
 #   /etc/iot-fleet/private   the two CA keys (root only, 0700)
 #   /usr/local/bin/iotctl    what people run: sudo -u iot-fleet .../iotctl
 # Installs AWS CLI v2 if missing. Configures mosquitto (enrollment, MQTT/TLS),
 # nginx stream (TLS pass-through to the allow-listed AWS endpoints), dnsmasq
-# (DNS) and chrony (NTP) for the edge devices; no package cache: devices get
-# packages only in HostUpdate change sets through Greengrass; iot-enrolld, and AWS credentials for iot-fleet: EC2 instance profile or
-# IAM Roles Anywhere. No AWS access keys are stored, ever.
+# (DNS) and chrony (NTP) for the edge devices; no package cache;
+# iot-enrolld, and AWS credentials for iot-fleet: IAM Roles Anywhere or an
+# EC2 instance profile. No AWS access keys are stored, ever.
 #
 # Certificates are issued and renewed by renew-certs.sh, here and daily by
 # iot-fleet-renew-certs.timer (root).
@@ -49,11 +48,11 @@ while [ $# -gt 0 ]; do
 done
 [ "$SKIP_SYSTEM" = 1 ] || [ "$(id -u)" = 0 ] || die "run as root"
 [ -n "$envfile" ] || die "usage: mgt-station/install.sh --env station.env"
-[ -f "$envfile" ] || die "$envfile not found. Create it first: cp mgt-station/station.env.example station.env, then edit it (docs/FIRST-TIME-SETUP.md, Step 4.3)"
+[ -f "$envfile" ] || die "$envfile not found. Create it first: cp mgt-station/station.env.example station.env, then edit it (docs/FIRST-TIME-SETUP.md, Step 3.3)"
 slib check-env "$envfile" --allow-missing-ra >/dev/null
 kv() { sed -n "s/^\(export \)\{0,1\}$1=\(.*\)$/\2/p" "$envfile" | tail -1 | tr -d '"'"'"; }
 MODE="$(kv CRED_MODE)"; HOST="$(kv STATION_HOST)"; EDGE_IP="$(kv STATION_EDGE_IP)"
-# Roles Anywhere: the RA_* ARNs come from Step 3.9, which needs the CA this script
+# Roles Anywhere: the RA_* ARNs come from Step 2.6, which needs the CA this script
 # creates. So the first run may lack them: install everything else, and finish on re-run.
 RA_PENDING=0
 if [ "$MODE" = rolesanywhere ]; then
@@ -173,8 +172,8 @@ if [ "$MODE" = rolesanywhere ]; then
     log "created Roles Anywhere CA"
   fi
   chmod 0600 "$PRIV/rolesanywhere-ca.key"; chmod 0644 "$ROOT$ETC/rolesanywhere-ca.pem"; own root:root "$PRIV/rolesanywhere-ca.key"
-  log "Roles Anywhere CA for the trust anchor: $ETC/rolesanywhere-ca.pem (give it to the AWS admin for Step 4.5)"
-  log "Roles Anywhere CA fingerprint: $(openssl x509 -in "$ROOT$ETC/rolesanywhere-ca.pem" -noout -fingerprint -sha256 | sed 's/.*=//') (Step 4.5 must report the same)"
+  log "Roles Anywhere CA for the trust anchor: $ETC/rolesanywhere-ca.pem (give it to the AWS admin for Step 3.5)"
+  log "Roles Anywhere CA fingerprint: $(openssl x509 -in "$ROOT$ETC/rolesanywhere-ca.pem" -noout -fingerprint -sha256 | sed 's/.*=//') (Step 3.5 must report the same)"
 fi
 own -R "$SVC:$SVC" "$ROOT$STATE"
 
@@ -184,17 +183,14 @@ if [ "$nopw" = 1 ] && ! grep -q '^SUDO_NOPASSWD=' "$ROOT$ETC/station.env"; then 
 install -d -m 0755 "$ROOT/etc/mosquitto/conf.d" "$ROOT/etc/nginx/streams-enabled" "$ROOT/etc/dnsmasq.d" \
   "$ROOT/etc/chrony/conf.d" "$ROOT/etc/sudoers.d" "$ROOT/etc/systemd/system" "$ROOT/usr/local/bin"
 
-# ---- public identity for device images. The station builds no images: the
-# administrator's workstation fetches these (public, read-only) files with
-# workstation/image.sh bundle. Re-published on every run, so a changed key,
-# CA or address shows up here after install.sh.
+# ---- public identity for devices. The station builds no images: whoever
+# provisions a device copies these public, read-only files to it. Re-published
+# on every run, so a changed key, CA or address shows up here after install.sh.
 PUB="$ROOT$ETC/public"
 no_link "$PUB"; install -d -m 0755 "$PUB"
 install -m 0644 "$ROOT$ETC/station-ca.pem" "$PUB/station-ca.pem"
 install -m 0644 "$ROOT$STATE/ssh/id_ed25519.pub" "$PUB/station-key.pub"
 render edge-station-conf "$PUB/station.conf" 0644
-(cd "$SRC/services/base/components/com.ne2z.platform.HostUpdate" && sha256sum host-prep.sh) > "$PUB/host-prep.sha256.tmp" && chmod 0644 "$PUB/host-prep.sha256.tmp" \
-  && mv -f "$PUB/host-prep.sha256.tmp" "$PUB/host-prep.sha256"
 own -R root:root "$PUB"
 
 render mosquitto     "$ROOT/etc/mosquitto/conf.d/iot-fleet.conf" 0644
@@ -206,7 +202,7 @@ render enrolld-unit  "$ROOT/etc/systemd/system/iot-enrolld.service" 0644
 render renew-unit    "$ROOT/etc/systemd/system/iot-fleet-renew-certs.service" 0644
 render renew-timer   "$ROOT/etc/systemd/system/iot-fleet-renew-certs.timer" 0644
 if [ "$RA_PENDING" = 1 ]; then
-  warn "Roles Anywhere ARNs (RA_*) not set yet: AWS access is not configured. This is expected on the first run. Next (docs/FIRST-TIME-SETUP.md, Step 4.5): on the workstation, copy /etc/iot-fleet/rolesanywhere-ca.pem and run workstation/8_create_station-role.sh rolesanywhere ca.pem; add the printed RA_* lines to station.env here; run install.sh again."
+  warn "Roles Anywhere ARNs (RA_*) not set yet: AWS access is not configured. This is expected on the first run. Next (docs/FIRST-TIME-SETUP.md, Step 3.5): on the administrator machine, copy /etc/iot-fleet/rolesanywhere-ca.pem and run aws/8_create_station-role.sh rolesanywhere ca.pem; add the printed RA_* lines to station.env here; run install.sh again."
 else
   slib check-env "$envfile" >/dev/null   # full validation, RA_* now required
   render aws-config  "$ROOT$STATE/.aws/config" 0600

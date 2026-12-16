@@ -1,10 +1,10 @@
 # shellcheck shell=bash
 # Shared helpers for the IoT fleet scripts. Source, don't execute.
-# Identical copies: mgt-station/lib/common.sh and workstation/lib/common.sh
+# Identical copies: mgt-station/lib/common.sh and aws/lib/common.sh
 # (tests/test_layout.sh checks they match; edit one, copy it to the other).
 #
 #   FLEET_ROOT       the folder this lib/ is in: mgt-station/ (or /opt/iot-fleet
-#                   once installed) or workstation/
+#                   once installed) or aws/
 #   FLEET_ENV_FILE   environment file (default: /etc/iot-fleet/station.env on the
 #                   management station, else $FLEET_ROOT/env.sh for AWS bootstrap)
 #   FLEET_ACTOR      the person acting (set by iotctl from SUDO_USER)
@@ -19,7 +19,7 @@ FLEET_POLL_SLEEP="${FLEET_POLL_SLEEP:-10}"
 # Never open the AWS CLI pager (the "less" prompt that waits for q) in scripts.
 export AWS_PAGER=""
 # Service registry (one folder per service: service.conf, deployment template,
-# components). On the station it is $FLEET_ROOT/services; the workstation reads
+# components). On the station it is $FLEET_ROOT/services; the AWS scripts read
 # the checkout's mgt-station/services.
 if [ -z "${FLEET_SERVICES_DIR:-}" ]; then
   if [ -d "$FLEET_ROOT/services" ]; then FLEET_SERVICES_DIR="$FLEET_ROOT/services"
@@ -31,7 +31,7 @@ BASE_CANARY_RING=Base-Canary
 BASE_PROD_RING=Base-Prod
 # Edge device OS targets ("os:version_id:arch") accepted at enrollment and for
 # patching: Ubuntu 24.04 on Raspberry Pi 4/5 (aarch64) and Intel N100 (x86_64).
-# They must match what the host baseline (edge/host-prep.sh) supports.
+# They must match what the device requirements (edge/host-prep.sh) assume.
 FLEET_OS_TARGETS="${FLEET_OS_TARGETS:-ubuntu:24.04:aarch64 ubuntu:24.04:x86_64}"
 
 die()  { echo "ERROR: $*" >&2; exit 1; }
@@ -61,27 +61,27 @@ load_env() {
   export DEVICE_POLICY
 }
 
-# AWS bootstrap steps (3-8) run on the administrator's workstation with SSO
+# AWS bootstrap steps (3-8) run on the administrator machine with SSO
 # credentials, never on the management station, which holds no administrator
 # credentials. Refuse there with a clear message, then load env.sh.
 bootstrap_env() {
   if [ -e /etc/iot-fleet/station.env ] && [ -z "${FLEET_ENV_FILE:-}" ]; then
-    die "this is an AWS bootstrap step: run it on the administrator workstation (with your SSO login, in its clone), not on the management station (docs/FIRST-TIME-SETUP.md, Part 3)"
+    die "this is an AWS bootstrap step: run it on the administrator machine (with your SSO login, in its clone), not on the management station (docs/FIRST-TIME-SETUP.md, Part 2)"
   fi
   FLEET_ENV_FILE="${FLEET_ENV_FILE:-$FLEET_ROOT/env.sh}"
-  [ -f "$FLEET_ENV_FILE" ] || die "$FLEET_ENV_FILE not found: run workstation/3_create_folder-n-environment.sh first"
+  [ -f "$FLEET_ENV_FILE" ] || die "$FLEET_ENV_FILE not found: run aws/3_create_folder-n-environment.sh first"
   load_env
 }
 
 # The fleet lives in a MEMBER account of an AWS Organization: service control
-# policies (workstation/setup-org.sh) don't apply to the management account.
+# policies (aws/setup-org.sh) don't apply to the management account.
 # require_member_account <account id>: refuse otherwise. Uses the current profile.
 require_member_account() {
   local mgmt
   mgmt="$(aws organizations describe-organization --query Organization.MasterAccountId --output text 2>/dev/null)" \
-    || die "account $1 is not in an AWS Organization. The fleet needs its own member account (docs/FIRST-TIME-SETUP.md, Part 2)"
+    || die "account $1 is not in an AWS Organization. The fleet needs its own member account (docs/FIRST-TIME-SETUP.md, Part 1)"
   [ "$mgmt" != "$1" ] \
-    || die "account $1 is the Organization's management account. Sign the fleet profile into the fleet member account instead (docs/FIRST-TIME-SETUP.md, Part 2)"
+    || die "account $1 is the Organization's management account. Sign the fleet profile into the fleet member account instead (docs/FIRST-TIME-SETUP.md, Part 1)"
 }
 
 require_vars() {

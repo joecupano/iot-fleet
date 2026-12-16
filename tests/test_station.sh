@@ -19,11 +19,11 @@ test_install_creates_accounts_state_and_configs() {
   grep -qx 'useradd --system --home-dir /var/lib/iot-fleet --no-create-home --shell /usr/sbin/nologin --user-group iot-fleet' "$FLEET_SYSRUN_LOG"
   grep -qx 'systemctl enable --now mosquitto.service dnsmasq.service chrony.service iot-enrolld.service' "$FLEET_SYSRUN_LOG"
   grep -qx 'systemctl enable --now iot-fleet-renew-certs.timer' "$FLEET_SYSRUN_LOG"
-  # code installed read-only, workstation files and tests excluded; state private
+  # code installed read-only, aws/ scripts and tests excluded; state private
   assert_file "$(sf /opt/iot-fleet/iotctl)"; [ -x "$(sf /opt/iot-fleet/iotctl)" ] || fail "iotctl not executable"
-  assert_file "$(sf /opt/iot-fleet/lib/common.sh)"; assert_file "$(sf /opt/iot-fleet/services/base/components/com.ne2z.platform.HostUpdate/host-prep.sh)"
+  assert_file "$(sf /opt/iot-fleet/lib/common.sh)"; assert_file "$(sf /opt/iot-fleet/services/base/service.conf)"
   assert_no_file "$(sf /opt/iot-fleet/tests)"
-  assert_no_file "$(sf /opt/iot-fleet/workstation)"
+  assert_no_file "$(sf /opt/iot-fleet/aws)"
   assert_eq "$(stat -c %a "$(sf /var/lib/iot-fleet)")" 700
   assert_eq "$(stat -c %a "$(sf /var/log/iot-fleet/audit.log)")" 640
   # CA key root-only, outside iot-fleet's state; public CA published
@@ -58,10 +58,10 @@ test_rendered_gateway_only_serves_the_edge_devices() {
   grep -q 'data\\.tunneling\\.iot\\.us\\-east\\-1\\.amazonaws\\.com' "$n"
   local d; d="$(sf /etc/dnsmasq.d/iot-fleet.conf)"
   grep -qx 'address=/amazonaws.com/192.0.2.10' "$d"; grep -qx 'no-resolv' "$d"; grep -qx 'listen-address=192.0.2.10' "$d"
-  # nothing but AWS resolves or passes: no Ubuntu names, S3 only the fleet's buckets
+  # nothing but AWS resolves or passes: no Ubuntu names, S3 only the listed AWS-owned buckets
   ! grep -qi 'ubuntu' "$d" "$n" || fail "an Ubuntu name is reachable"
   assert_eq "$(grep -c '^address=' "$d")" 1
-  grep -qF '~^iot\-fleet\-artifacts\-111122223333\.s3\.amazonaws\.com$ $ssl_preread_server_name;' "$n"
+  ! grep -qF 's3' "$n" || fail "S3 reachable although no bucket is listed"
   ! grep -qF '[a-z0-9.-]+\.s3' "$n" || fail "wildcard S3 bucket pattern"
   ! grep -q '3142' "$n" || fail "apt cache still published"
   local m; m="$(sf /etc/mosquitto/conf.d/iot-fleet.conf)"
@@ -73,7 +73,7 @@ test_rendered_gateway_only_serves_the_edge_devices() {
 
 # S3 through the pass-through: only the fleet's buckets and the listed AWS-owned
 # Greengrass buckets, by virtual-hosted name; path-style and other buckets refused
-test_s3_passthrough_only_fleet_and_listed_buckets() {
+test_s3_passthrough_only_listed_buckets() {
   station_env
   local env="$T/station.env"; cp "$SENV" "$env"            # never edit the shared fixture
   echo 'DEVICE_EXTRA_BUCKETS=aws-gg-artifacts-example,second.bucket' >> "$env"
@@ -84,12 +84,12 @@ import re, sys
 conf = open(sys.argv[1]).read()
 pats = [re.compile(p) for p in re.findall(r"^\s*~(\S+) \$ssl_preread_server_name;$", conf, re.M)]
 ok = lambda h: any(p.match(h) for p in pats)
-for h in ("iot-fleet-artifacts-111122223333.s3.amazonaws.com", "iot-fleet-artifacts-111122223333.s3.us-east-1.amazonaws.com",
-          "iot-fleet-artifacts-111122223333.s3-us-east-1.amazonaws.com", "aws-gg-artifacts-example.s3.us-east-1.amazonaws.com",
+for h in ("aws-gg-artifacts-example.s3.amazonaws.com", "aws-gg-artifacts-example.s3-us-east-1.amazonaws.com",
+          "aws-gg-artifacts-example.s3.us-east-1.amazonaws.com",
           "second.bucket.s3.amazonaws.com", "abc123-ats.iot.us-east-1.amazonaws.com", "logs.us-east-1.amazonaws.com"):
     assert ok(h), h
 for h in ("s3.us-east-1.amazonaws.com", "s3.amazonaws.com", "evil-bucket.s3.amazonaws.com",
-          "iot-fleet-artifacts-111122223333.s3.amazonaws.com.evil.example", "x.iot-fleet-artifacts-111122223333.s3.amazonaws.com", "iot-fleet-data-111122223333.s3.amazonaws.com",
+          "aws-gg-artifacts-example.s3.amazonaws.com.evil.example", "x.aws-gg-artifacts-example.s3.amazonaws.com", "iot-fleet-artifacts-111122223333.s3.amazonaws.com",
           "snapshot.ubuntu.com", "archive.ubuntu.com", "secondxbucket.s3.amazonaws.com"):
     assert not ok(h), h
 assert "$iot_fleet_upstream" in conf.split("log_format", 1)[1].split("\n", 1)[0], "SNI log lacks the upstream"
@@ -127,7 +127,7 @@ test_reinstall_keeps_ca_keys_and_tokens() {
 test_rolesanywhere_uses_certificate_not_keys() {
   station_env
   sed 's/^CRED_MODE=ec2/CRED_MODE=rolesanywhere/' "$SENV" > "$T/ra.env"
-  # First run: the RA_* ARNs come from Step 3.9, which needs the CA created here,
+  # First run: the RA_* ARNs come from Step 2.6, which needs the CA created here,
   # so the install must succeed without them, create the CA, and leave AWS unconfigured.
   run_ok "$REPO/mgt-station/install.sh" --env "$T/ra.env"
   assert_contains "$OUT" "Roles Anywhere ARNs (RA_*) not set yet"

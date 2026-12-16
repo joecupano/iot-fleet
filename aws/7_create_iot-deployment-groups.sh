@@ -1,12 +1,12 @@
 #!/bin/bash
 #
-# Step 3.8: Thing groups (deployment rings), from the service registry
+# Step 2.5: Thing groups (deployment rings), from the service registry
 # (mgt-station/services/<svc>/service.conf). Every service has a small canary
 # ring <Service>-Canary and a production ring <Service>-Prod; new software goes
 # to the canary first. Every device is in exactly one Base ring (platform
 # components). Existing groups are left as they are.
 #
-# WORKSTATION
+# ADMINISTRATOR MACHINE
 set -euo pipefail
 cd "$(dirname "$0")" || exit 1
 source lib/common.sh

@@ -11,10 +11,9 @@
 The station is the edge devices' only network peer: their DNS server (answers
 *.amazonaws.com with the station address, nothing else), NTP server,
 enrollment MQTT/TLS broker, and a TLS pass-through (SNI allow-list) to the
-AWS endpoints Greengrass needs, with S3 limited to the fleet's buckets (and the
-AWS-owned Greengrass artifact buckets in DEVICE_EXTRA_BUCKETS). Devices
-reach nothing else: no Ubuntu archives, no package cache; packages arrive only
-in HostUpdate change sets through Greengrass. TLS to AWS stays end to end
+AWS endpoints Greengrass needs, with S3 limited to the AWS-owned Greengrass
+artifact buckets in DEVICE_EXTRA_BUCKETS. Devices reach nothing else: no
+Ubuntu archives, no package cache. TLS to AWS stays end to end
 between device and AWS, so the station cannot read or forge it.
 """
 import argparse
@@ -26,7 +25,6 @@ import sys
 KEYS = {
     "AWS_REGION": r"^[a-z]{2}(-gov)?-[a-z]+-[0-9]$",
     "ACCOUNT_ID": r"^[0-9]{12}$",
-    "ART_BUCKET": r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$",
     "TES_ROLE": r"^[A-Za-z0-9+=,.@_-]{1,64}$",
     "TES_ALIAS": r"^[A-Za-z0-9=,@-]{1,128}$",
     "DEVICE_POLICY": r"^[A-Za-z0-9+=,.@_-]{1,128}$",
@@ -107,7 +105,7 @@ def networks(env):
 
 def device_buckets(env):
     extra = [b for b in env.get("DEVICE_EXTRA_BUCKETS", "").split(",") if b]
-    return [env["ART_BUCKET"]] + extra
+    return extra
 
 
 def sni_allowlist(env):

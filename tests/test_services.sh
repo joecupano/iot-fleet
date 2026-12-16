@@ -10,7 +10,7 @@ registry_with_example() {
   mkdir -p "$T/svc/example/components/com.ne2z.example.Decoder"
   cat > "$T/svc/example/service.conf" <<'EOF'
 SERVICE=Example
-DESCRIPTION=ADS-B decoder (1090 MHz)
+DESCRIPTION=Example fixture service
 COMPONENT_PREFIX=com.ne2z.example.
 COMPONENTS=com.ne2z.example.Decoder
 EOF
@@ -67,7 +67,6 @@ refused() {
 }
 
 test_registry_rules_are_enforced() {
-  refused example/service.conf 's/^COMPONENT_PREFIX=.*/COMPONENT_PREFIX=com.ne2z./' "overlaps"
   refused example/service.conf 's/^COMPONENTS=.*/COMPONENTS=com.ne2z.example.Decoder com.ne2z.other.Receiver/' "outside COMPONENT_PREFIX"
   refused example/service.conf 's/^COMPONENTS=.*/COMPONENTS=com.ne2z.example.Decoder aws.greengrass.SecureTunneling/' "outside COMPONENT_PREFIX"
   refused example/service.conf 's/^COMPONENTS=.*/COMPONENTS=com.ne2z.example.Missing/' "has no components/com.ne2z.example.Missing/recipe.yaml"
@@ -77,7 +76,7 @@ test_registry_rules_are_enforced() {
   refused example/service.conf '$a CONFIG_GAIN=^([0-9]+$' "not a valid regex"
   refused example/service.conf '$a EXTRA=1' "unknown key EXTRA"
   refused base/service.conf 's/^COMPONENTS=.*/COMPONENTS=aws.greengrass.SecureTunneling com.ne2z.other.Receiver/' "Base deploys AWS-provided"
-  refused base/service.conf 's/^COMPONENT_PREFIX=.*/COMPONENT_PREFIX=com.ne2z.base./' "the Base service's COMPONENT_PREFIX is com.ne2z.platform."
+  refused base/service.conf '$a COMPONENT_PREFIX=com.ne2z.base.' "the Base service's COMPONENT_PREFIX is com.ne2z.platform."
   rm -rf "$T/svc"; registry_with_example; rm "$T/svc/example/deployment.template.json"
   run_fail F services; assert_contains "$OUT" "deployment.template.json is missing"
   rm -rf "$T/svc"; registry_with_example; rm -r "$T/svc/base"

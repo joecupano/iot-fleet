@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 #
-# Step 3.9: Management-station role (one-time, by the AWS account administrator)
+# Step 2.6: Management-station role (one-time, by the AWS account administrator)
 #
 # The station's iot-fleet service account is the only identity that operates
 # the fleet; people never receive AWS credentials. This creates the role it
 # uses, with the least-privilege policy build/policies/station.json, and lets
 # the station obtain SHORT-LIVED credentials for it:
 #
-#   workstation/8_create_station-role.sh rolesanywhere <rolesanywhere-ca.pem>
+#   aws/8_create_station-role.sh rolesanywhere <rolesanywhere-ca.pem>
 #       The default: IAM Roles Anywhere trust anchor (the CA that
 #       mgt-station/install.sh created, /etc/iot-fleet/rolesanywhere-ca.pem) and a
 #       profile. Put the printed ARNs into station.env (RA_*).
-#   workstation/8_create_station-role.sh ec2
+#   aws/8_create_station-role.sh ec2
 #       The option, for a station on EC2: instance profile IoTFleetStationProfile;
 #       attach it to the station instance.
 #
@@ -22,10 +22,10 @@ if [ "${1:-}" = rolesanywhere ] && [ -f "${2:-}" ]; then set -- "$1" "$(cd "$(di
 cd "$(dirname "$0")" || exit 1
 source lib/common.sh
 bootstrap_env
-require_vars AWS_REGION ACCOUNT_ID ART_BUCKET DEVICE_POLICY
+require_vars AWS_REGION ACCOUNT_ID DEVICE_POLICY
 ROLE=IoTFleetStationRole
 mode="${1:-}"
-export AWS_REGION ACCOUNT_ID ART_BUCKET DEVICE_POLICY
+export AWS_REGION ACCOUNT_ID DEVICE_POLICY
 mkdir -p build/policies
 fleetpy render-policy station --out build/policies/station.json
 
@@ -42,7 +42,7 @@ case "$mode" in
     fleetpy render-policy station-trust-ec2 --out build/policies/station-trust.json ;;
   rolesanywhere)
     ca="${2:?usage: $0 rolesanywhere <rolesanywhere-ca.pem>}"
-    [ -f "$ca" ] || die "$ca not found. Copy the management station's /etc/iot-fleet/rolesanywhere-ca.pem to this machine first (docs/FIRST-TIME-SETUP.md, Step 4.5)"
+    [ -f "$ca" ] || die "$ca not found. Copy the management station's /etc/iot-fleet/rolesanywhere-ca.pem to this machine first (docs/FIRST-TIME-SETUP.md, Step 3.5)"
     openssl x509 -in "$ca" -noout -ext basicConstraints 2>/dev/null | grep -q 'CA:TRUE' || die "$ca is not a CA certificate"
     cert_data="$(sed '/-----/d' "$ca" | tr -d '\n')"
     anchor="$(aws rolesanywhere list-trust-anchors --query "trustAnchors[?name=='iot-fleet-station'].trustAnchorArn | [0]" --output text)"

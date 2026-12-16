@@ -2,11 +2,11 @@
 #
 # Organization-level access controls (one-time, management account)
 #
-#   workstation/setup-org.sh --alert-email <address> [--profile fleet-org] [--fleet-account <id>]
+#   aws/setup-org.sh --alert-email <address> [--profile fleet-org] [--fleet-account <id>]
 #
-# Run on the administrator workstation after Step 3.3 and before Step 3.5, signed
+# Run on the administrator machine after Step 2.1 and before Step 2.3, signed
 # in to BOTH profiles: fleet (the fleet member account; env.sh) and fleet-org
-# (the Organization's management account; workstation/2_configure_credentials.sh --org).
+# (the Organization's management account; aws sso login --profile fleet-org).
 # If you hold no fleet-account access, pass --fleet-account <id> instead, and
 # the fleet profile isn't used.
 # Every change below is made in the management account:
@@ -30,7 +30,7 @@
 #     management account. Created in us-east-1, the Identity Center region and
 #     AWS_REGION.
 #
-# Needs, from the console first (docs/FIRST-TIME-SETUP.md, Part 2):
+# Needs, from the console first (docs/FIRST-TIME-SETUP.md, Part 1):
 # the fleet member account and the groups IoTFleetAdmins, IoTFleetOperators
 # and IoTFleetBreakGlass.
 # Safe to re-run: existing objects are kept and policies re-applied. A re-run
@@ -80,7 +80,7 @@ org() { "${AWSC[@]}" "$@"; }
 
 # ---- which accounts: the profile must be the management account, the fleet a member
 MGMT="$(org sts get-caller-identity --query Account --output text)" \
-  || die "cannot use the $ORG_PROFILE profile: run workstation/2_configure_credentials.sh --org (or aws sso login --profile $ORG_PROFILE)"
+  || die "cannot use the $ORG_PROFILE profile: run aws sso login --profile fleet-org (or aws sso login --profile $ORG_PROFILE)"
 read -r ORG_ID MASTER <<<"$(org organizations describe-organization --query 'Organization.[Id,MasterAccountId]' --output text)"
 [ "$MGMT" = "$MASTER" ] || die "the $ORG_PROFILE profile is signed in to $MGMT, not the management account $MASTER"
 [ "$FLEET" != "$MGMT" ] || die "the fleet profile resolves to the management account; it must be the fleet member account"
@@ -112,7 +112,7 @@ missing=""
 for g in "$GROUP_ADMINS:$G_ADMINS" "$GROUP_OPS:$G_OPS" "$GROUP_BG:$G_BG"; do
   [ -n "${g#*:}" ] || missing+=" ${g%%:*}"
 done
-[ -z "$missing" ] || die "Identity Center group(s) missing:$missing. Create them in the IAM Identity Center console first (docs/FIRST-TIME-SETUP.md, Part 2)"
+[ -z "$missing" ] || die "Identity Center group(s) missing:$missing. Create them in the IAM Identity Center console first (docs/FIRST-TIME-SETUP.md, Part 1)"
 
 pset_arn() {   # pset_arn <name>: ARN of the permission set with that name, or nothing
   local a
@@ -181,7 +181,7 @@ if [ -n "$admin" ]; then
   fi
   if [ -n "$(sso sso-admin list-account-assignments --instance-arn "$INSTANCE" --account-id "$MGMT" \
                --permission-set-arn "$admin" --query 'AccountAssignments[].PrincipalId' --output text | grep -v '^None$')" ]; then
-    warn "AdministratorAccess is assigned on the management account. Use the separate IoTFleetOrgAdministrator set there, and remove this assignment, so fleet administrators don't hold management-account access (docs/FIRST-TIME-SETUP.md, Part 2)"
+    warn "AdministratorAccess is assigned on the management account. Use the separate IoTFleetOrgAdministrator set there, and remove this assignment, so fleet administrators don't hold management-account access (docs/FIRST-TIME-SETUP.md, Part 1)"
   fi
 fi
 
@@ -218,4 +218,4 @@ ACCOUNT_ID="$MGMT" ensure_trail "$TRAIL" "$TRAIL_BUCKET" "$P/org-trail-bucket.js
 # ---- alerts in the management account
 ACCOUNT_ID="$MGMT" ensure_alerts "$email" "$A" "$P" "us-east-1 $IDC $AWS_REGION" "${KINDS[@]}"
 
-log "Done. Confirm the subscription emails, then continue with Step 3.5 (fleet profile)."
+log "Done. Confirm the subscription emails, then continue with Step 2.3 (fleet profile)."

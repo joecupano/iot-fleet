@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# Step 3.6: Token Exchange role and role alias
+# Step 2.3: Token Exchange role and role alias
 # Pis never hold AWS keys: each presents its certificate to the IoT credentials
 # provider and receives temporary credentials for this role. The scoped inline
 # policy IoTFleetTESScoped (build/policies/tes.json) is the complete list of
@@ -10,7 +10,7 @@
 #
 # Safe to re-run.
 #
-# WORKSTATION
+# ADMINISTRATOR MACHINE
 set -euo pipefail
 cd "$(dirname "$0")" || exit 1
 source lib/common.sh

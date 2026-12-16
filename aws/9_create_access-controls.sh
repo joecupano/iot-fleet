@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 #
-# Step 3.10: Audit and access alerts in the fleet account (one-time, by the administrator)
+# Step 2.7: Audit and access alerts in the fleet account (one-time, by the administrator)
 #
-#   workstation/9_create_access-controls.sh --alert-email <address>
+#   aws/9_create_access-controls.sh --alert-email <address>
 #
-# Run with the fleet profile (the fleet member account), after workstation/setup-org.sh.
+# Run with the fleet profile (the fleet member account), after aws/setup-org.sh.
 # Who may sign in, and with which permissions, is set in the management account
-# by workstation/setup-org.sh (permission sets, service control policy, organization
+# by aws/setup-org.sh (permission sets, service control policy, organization
 # trail, Identity Center alerts). This step adds what the fleet account itself
 # needs so that any elevated session in it is seen:
 #
-#   CloudTrail: the organization trail from workstation/setup-org.sh, or another
+#   CloudTrail: the organization trail from aws/setup-org.sh, or another
 #     multi-region trail that is logging; else it creates iot-fleet-account-trail
 #     (bucket iot-fleet-cloudtrail-<account>).
 #   Alerts: SNS topic iot-fleet-access-alerts (email) and EventBridge rules for
@@ -50,4 +50,4 @@ require_member_account "$ACCOUNT_ID"
 ensure_trail "$TRAIL" "$TRAIL_BUCKET" "$P/trail-bucket.json"
 ensure_alerts "$email" "$A" "$P" "us-east-1 $AWS_REGION" "${KINDS[@]}"
 
-log "Done. Confirm the subscription emails. Then continue with Step 3.11 (or Part 4)."
+log "Done. Confirm the subscription emails. Then continue with Step 2.8 (or Part 3)."

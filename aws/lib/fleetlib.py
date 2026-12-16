@@ -4,7 +4,7 @@
 Stdlib only, so it runs anywhere with python3. Nothing here calls AWS; every
 output can be inspected before a request is sent.
 
-Identical copies: mgt-station/lib/fleetlib.py and workstation/lib/fleetlib.py
+Identical copies: mgt-station/lib/fleetlib.py and aws/lib/fleetlib.py
 (tests/test_layout.sh checks they match; edit one, copy it to the other).
 
 Service registry (mgt-station/services/<svc>/service.conf; --services DIR or
@@ -22,13 +22,8 @@ Subcommands
                                  render a Greengrass deployment from the service's
                                  deployment.template.json, the manifest and the
                                  environment (AWS_REGION ACCOUNT_ID FLEET_ACTOR)
-  check-recipe --dir D --component C --version V
-                                 check recipe name/version/artifact URIs, print
-                                 the artifact file names
-  render-recipe --dir D --bucket B [--out O]
-                                 substitute the artifact bucket into a recipe
   render-policy KIND [--out O]
-                                 KIND: thing | tes | tes-trust | art-bucket |
+                                 KIND: thing | tes | tes-trust |
                                  station[-trust-*] | access-readonly | access-breakglass |
                                  trail-bucket --bucket B --trail T [--org-id O] | alert-topic --topic ARN |
                                  fleet-scp
@@ -56,11 +51,11 @@ ACTOR = re.compile(r"^[a-z_][a-z0-9_.-]{0,31}$")
 # exactly one service's COMPONENT_PREFIX; AWS-provided components (PUBLIC_PREFIX)
 # are deployed only by the Base service. Greengrass nucleus lite itself is not a
 # deployable component: it is installed from its .deb, pinned in
-# workstation/image/greengrass/artifacts.lock.
+# the device build.
 COMPONENT_NAMESPACE = "com.ne2z."
 PUBLIC_PREFIX = "aws.greengrass."
 BASE = "base"
-BASE_PREFIX = COMPONENT_NAMESPACE + "platform."   # the Base service's own components (HostUpdate)
+BASE_PREFIX = COMPONENT_NAMESPACE + "platform."   # the Base service's own components
 SERVICE_DIR = re.compile(r"^[a-z][a-z0-9]{1,15}$")
 SERVICE_NAME = re.compile(r"^[A-Z][A-Za-z0-9]{1,15}$")
 RING = re.compile(r"^([A-Z][A-Za-z0-9]{1,15})-(Canary|Prod)$")
@@ -92,7 +87,7 @@ def fail(msg):
 def services_root(arg=None):
     """--services, else $FLEET_SERVICES_DIR, else found next to this file the way
     lib/common.sh finds it: <root>/services on the station, the checkout's
-    mgt-station/services on the workstation."""
+    mgt-station/services on the administrator machine."""
     d = arg or os.environ.get("FLEET_SERVICES_DIR", "")
     if not d:
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -186,8 +181,7 @@ def load_service(root, name):
                 raise Invalid(f"{path}: component {c} has no components/{c}/recipe.yaml")
         custom = comps
     # Service components never run as root: what they need from the host is the
-    # baseline (edge/host-prep.sh). Only Base platform components (HostUpdate,
-    # which applies that baseline) may.
+    # device requirements (edge/host-prep.sh). Only Base platform components may.
     if name != BASE:
         for c in custom:
             recipe = open(os.path.join(root, name, "components", c, "recipe.yaml"), encoding="utf-8").read()
@@ -401,86 +395,6 @@ def cmd_render_deployment(a, reg):
     doc = render_deployment(reg, a.manifest, a.ring, dict(os.environ))
     write_json(doc, a.out)
 
-# --------------------------------------------------------------------------- recipes
-def recipe_fields(path):
-    text = open(path, encoding="utf-8").read()
-    def top(key):
-        m = re.search(rf'^{key}:\s*"?([^"\n]+?)"?\s*$', text, re.M)
-        return m.group(1) if m else None
-    uris = re.findall(r"^\s*-\s*URI:\s*(\S+)\s*$", text, re.M)
-    return top("ComponentName"), top("ComponentVersion"), uris
-
-
-# Greengrass platform architectures a manifest may name, and the suffix of the
-# per-arch artifact (<name>-<suffix>.zip, from build-artifact.sh) it must carry
-RECIPE_ARCHES = {"aarch64": "aarch64", "amd64": "x86_64"}
-
-
-def recipe_manifests(text):
-    """[(architecture or None, [artifact URIs])] for each manifest of a recipe."""
-    out = []
-    for block in re.split(r"^\s*-\s*Platform:\s*$", text, flags=re.M)[1:]:
-        arch = re.search(r'^\s*architecture:\s*"?([^"\s]+)"?\s*$', block, re.M)
-        out.append((arch.group(1) if arch else None,
-                    re.findall(r"^\s*-\s*URI:\s*(\S+)\s*$", block, re.M)))
-    return out
-
-
-def cmd_check_recipe(a):
-    path = os.path.join(a.dir, "recipe.yaml")
-    try:
-        name, version, uris = recipe_fields(path)
-    except OSError as e:
-        fail(str(e))
-    errs = []
-    if name != a.component:
-        errs.append(f"ComponentName is {name!r}, expected {a.component!r}")
-    if version != a.version:
-        errs.append(f"ComponentVersion is {version!r}, expected {a.version!r}")
-    if not uris:
-        errs.append("recipe has no artifact URIs")
-    files = []
-    prefix = f"s3://ART_BUCKET/{a.component}/{a.version}/"
-    for uri in uris:
-        if not uri.startswith(prefix):
-            errs.append(f"artifact URI {uri} does not start with {prefix}")
-            continue
-        fname = uri[len(prefix):]
-        if "/" in fname or not fname:
-            errs.append(f"artifact URI {uri} must name a single file")
-        elif not os.path.isfile(os.path.join(a.dir, fname)):
-            errs.append(f"artifact {fname} referenced by recipe is missing from {a.dir}")
-        elif fname not in files:
-            files.append(fname)
-    for arch, muris in recipe_manifests(open(path, encoding="utf-8").read()):
-        if arch is None:
-            continue
-        if arch not in RECIPE_ARCHES:
-            errs.append(f"manifest architecture {arch!r} is not one of {', '.join(RECIPE_ARCHES)}")
-            continue
-        for uri in muris:
-            m = re.search(r"-(aarch64|x86_64)\.zip$", uri)
-            if m and m.group(1) != RECIPE_ARCHES[arch]:
-                errs.append(f"{arch} manifest ships {uri.rsplit('/', 1)[-1]} (built for {m.group(1)})")
-    if errs:
-        fail(f"{path}: " + "; ".join(errs))
-    print("\n".join(files))
-
-
-def cmd_render_recipe(a):
-    if not BUCKET.match(a.bucket):
-        fail(f"malformed bucket {a.bucket!r}")
-    text = open(os.path.join(a.dir, "recipe.yaml"), encoding="utf-8").read()
-    out = text.replace("s3://ART_BUCKET/", f"s3://{a.bucket}/")
-    if "ART_BUCKET" in out:
-        fail("recipe still contains ART_BUCKET outside an s3:// artifact URI")
-    if a.out:
-        with open(a.out, "w", encoding="utf-8") as fh:
-            fh.write(out)
-    else:
-        sys.stdout.write(out)
-
-
 # --------------------------------------------------------------------------- policies
 def env_req(key, rx):
     val = os.environ.get(key, "")
@@ -491,7 +405,7 @@ def env_req(key, rx):
 
 def ring_arns(iot):
     """Every ring: <Service>-Canary / <Service>-Prod. The station role cannot create
-    thing groups (workstation Step 3.8 does), so the suffix wildcards add no reach."""
+    thing groups (Step 2.5 does), so the suffix wildcards add no reach."""
     return [f"{iot}:thinggroup/*-Canary", f"{iot}:thinggroup/*-Prod"]
 
 
@@ -554,18 +468,9 @@ def tes_trust():
 def tes_policy():
     r = env_req("AWS_REGION", REGION)
     acct = env_req("ACCOUNT_ID", ACCOUNT)
-    art = env_req("ART_BUCKET", BUCKET)
     thing = "${credentials-iot:ThingName}"
     lg = f"arn:aws:logs:{r}:{acct}:log-group:/aws/greengrass/*"
     return {"Version": "2012-10-17", "Statement": [
-        {"Sid": "ReadFleetArtifacts", "Effect": "Allow", "Action": "s3:GetObject",
-         "Resource": f"arn:aws:s3:::{art}/{COMPONENT_NAMESPACE}*"},
-        {"Sid": "ArtifactBucketLocation", "Effect": "Allow", "Action": "s3:GetBucketLocation",
-         "Resource": f"arn:aws:s3:::{art}"},
-        {"Sid": "DenyArtifactWrites", "Effect": "Deny",
-         "Action": ["s3:PutObject", "s3:PutObjectAcl", "s3:PutObjectTagging", "s3:DeleteObject",
-                    "s3:DeleteObjectVersion", "s3:AbortMultipartUpload"],
-         "Resource": f"arn:aws:s3:::{art}/*"},
         {"Sid": "GreengrassLogGroups", "Effect": "Allow",
          "Action": ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:DescribeLogStreams"],
          "Resource": lg},
@@ -582,7 +487,6 @@ def station_policy():
     tunnels to fleet things only. No IAM, no policy authoring."""
     r = env_req("AWS_REGION", REGION)
     acct = env_req("ACCOUNT_ID", ACCOUNT)
-    art = env_req("ART_BUCKET", BUCKET)
     pol = env_req("DEVICE_POLICY", IAM_NAME)
     iot = f"arn:aws:iot:{r}:{acct}"
     gg = f"arn:aws:greengrass:{r}:{acct}"
@@ -635,22 +539,11 @@ def station_policy():
          "Action": ["greengrass:GetCoreDevice", "greengrass:DeleteCoreDevice",
                     "greengrass:ListEffectiveDeployments", "greengrass:ListInstalledComponents"],
          "Resource": f"{gg}:coreDevices:edge-*"},
-        {"Sid": "PublishFleetComponents", "Effect": "Allow",
-         "Action": ["greengrass:CreateComponentVersion", "greengrass:DescribeComponent",
-                    "greengrass:ListComponentVersions"],
-         "Resource": f"{gg}:components:{COMPONENT_NAMESPACE}*"},
         # Read-only on AWS-provided components. IAM evaluates these against the
         # caller's account ARN (arn:...:<account>:components:aws.greengrass.X).
         {"Sid": "ReadAwsComponents", "Effect": "Allow",
          "Action": ["greengrass:DescribeComponent", "greengrass:ListComponentVersions"],
          "Resource": [f"{gg}:components:aws.greengrass.*", f"arn:aws:greengrass:{r}:aws:components:aws.greengrass.*"]},
-        {"Sid": "PublishArtifacts", "Effect": "Allow", "Action": ["s3:PutObject", "s3:GetObject"],
-         "Resource": f"arn:aws:s3:::{art}/{COMPONENT_NAMESPACE}*"},
-        # Without ListBucket, S3 answers HeadObject on a not-yet-uploaded artifact with
-        # 403 instead of 404, and publish cannot tell "missing" from "forbidden".
-        # No s3:prefix condition: HeadObject carries no prefix, so one would never match.
-        {"Sid": "ListArtifacts", "Effect": "Allow", "Action": "s3:ListBucket",
-         "Resource": f"arn:aws:s3:::{art}"},
         {"Sid": "ReadFleetLogs", "Effect": "Allow", "Action": ["logs:FilterLogEvents", "logs:StartLiveTail",
          "logs:DescribeLogStreams"], "Resource": f"arn:aws:logs:{r}:{acct}:log-group:/aws/greengrass/*"},
     ]}
@@ -674,21 +567,8 @@ def deny_insecure(bucket):
             "Condition": {"Bool": {"aws:SecureTransport": "false"}}}
 
 
-def art_bucket_policy():
-    art = env_req("ART_BUCKET", BUCKET)
-    acct = env_req("ACCOUNT_ID", ACCOUNT)
-    tes_role = env_req("TES_ROLE", IAM_NAME)
-    return {"Version": "2012-10-17", "Statement": [
-        deny_insecure(art),
-        {"Sid": "DenyDeviceWrites", "Effect": "Deny", "Principal": "*",
-         "Action": ["s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion", "s3:PutObjectAcl"],
-         "Resource": f"arn:aws:s3:::{art}/*",
-         "Condition": {"ArnLike": {"aws:PrincipalArn": f"arn:aws:iam::{acct}:role/{tes_role}"}}},
-    ]}
-
-
 # --------------------------------------------------------------------------- people (Identity Center)
-# Step 3.4 attaches these as inline policies of two permission sets. After the
+# Step 2.2 attaches these as inline policies of two permission sets. After the
 # setup, nobody keeps AdministratorAccess: operators look (read-only) and a
 # small break-glass group can only STOP things while the station is down.
 # Neither can deploy, issue certificates, open tunnels or touch IAM.
@@ -750,7 +630,7 @@ def access_breakglass_policy():
     rings = ring_arns(iot)
     return {"Version": "2012-10-17", "Statement": [
         # UpdateCertificate can't be limited to INACTIVE/REVOKED by IAM; it can also
-        # reactivate an INACTIVE certificate. Every use alerts (Step 3.4).
+        # reactivate an INACTIVE certificate. Every use alerts (Step 2.2).
         {"Sid": "DeactivateOrRevokeCertificates", "Effect": "Allow",
          "Action": ["iot:UpdateCertificate", "iot:DescribeCertificate", "iot:ListPrincipalThings"],
          "Resource": f"{iot}:cert/*"},
@@ -813,7 +693,7 @@ def alert_topic_policy(topic):
     ]}
 
 
-# Service control policy for the fleet MEMBER account (workstation/setup-org.sh). SCPs
+# Service control policy for the fleet MEMBER account (aws/setup-org.sh). SCPs
 # don't apply to an Organization's management account, which is why the fleet
 # lives in a member account. Two rules:
 #   1. only the station role may START anything on the Pis: deployments,
@@ -900,8 +780,7 @@ def cmd_render_policy(a):
     kinds = {"thing": thing_policy, "tes": tes_policy, "tes-trust": tes_trust, "station": station_policy,
              "station-trust-ec2": lambda: station_trust("ec2"),
              "station-trust-rolesanywhere": lambda: station_trust("rolesanywhere", a.trust_anchor_arn or ""),
-             "art-bucket": art_bucket_policy,
-             "access-readonly": access_readonly_policy, "access-breakglass": access_breakglass_policy,
+                          "access-readonly": access_readonly_policy, "access-breakglass": access_breakglass_policy,
              "alert-topic": lambda: alert_topic_policy(a.topic), "fleet-scp": fleet_scp,
              "trail-bucket": lambda: trail_bucket_policy(a.bucket or fail("trail-bucket needs --bucket"),
                                                           a.trail or fail("trail-bucket needs --trail"), a.org_id)}
@@ -996,13 +875,8 @@ def main():
     reg_parser("check-manifest", cmd_check_manifest).add_argument("file")
     s = reg_parser("render-deployment", cmd_render_deployment)
     s.add_argument("--manifest", required=True); s.add_argument("--ring", required=True); s.add_argument("--out")
-    s = sub.add_parser("check-recipe"); s.add_argument("--dir", required=True)
-    s.add_argument("--component", required=True); s.add_argument("--version", required=True)
-    s.set_defaults(fn=cmd_check_recipe)
-    s = sub.add_parser("render-recipe"); s.add_argument("--dir", required=True)
-    s.add_argument("--bucket", required=True); s.add_argument("--out"); s.set_defaults(fn=cmd_render_recipe)
     s = sub.add_parser("render-policy")
-    s.add_argument("kind", choices=["thing", "tes", "tes-trust", "art-bucket", "station",
+    s.add_argument("kind", choices=["thing", "tes", "tes-trust", "station",
                                     "station-trust-ec2", "station-trust-rolesanywhere",
                                     "access-readonly", "access-breakglass", "trail-bucket", "alert-topic",
                                     "fleet-scp"])

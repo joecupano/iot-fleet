@@ -1,17 +1,16 @@
 #!/usr/bin/env bash
 # Repository layout: each top-level folder holds what runs in one place.
-#   workstation/   the administrator workstation (runs from the checkout)
+#   aws/           AWS provisioning scripts (run from the checkout, signed in to AWS)
 #   mgt-station/   the management station (copied to /opt/iot-fleet by install.sh)
-#   edge/          edge devices: host baseline (built into images) and session checks
+#   edge/          edge devices: the device requirements (reference, never installed here)
 # Shared files are copied, not shared; the copies must stay identical.
 source "$(dirname "$0")/lib.sh"
 
 # original|copy
 COPIES=(
-  "mgt-station/lib/common.sh|workstation/lib/common.sh"
-  "mgt-station/lib/fleetlib.py|workstation/lib/fleetlib.py"
-  "mgt-station/ops/policy.sh|workstation/lib/policy.sh"
-  "edge/host-prep.sh|mgt-station/services/base/components/com.ne2z.platform.HostUpdate/host-prep.sh"
+  "mgt-station/lib/common.sh|aws/lib/common.sh"
+  "mgt-station/lib/fleetlib.py|aws/lib/fleetlib.py"
+  "mgt-station/ops/policy.sh|aws/lib/policy.sh"
 )
 
 test_copies_are_identical() {
@@ -42,11 +41,12 @@ test_mgt_station_works_on_its_own() {
   run_ok "$T/ms/install.sh" --env "$REPO/tests/fixtures/station.env"
   local F="$T/sroot/opt/iot-fleet"
   assert_file "$F/iotctl"; assert_file "$F/renew-certs.sh"; assert_file "$F/ops/release.sh"
-  assert_file "$F/lib/common.sh"; assert_file "$F/services/base/components/com.ne2z.platform.HostUpdate/host-prep.sh"; assert_file "$F/bin/localproxy"
-  assert_no_file "$F/workstation"; assert_no_file "$F/tests"; assert_no_file "$F/mgt-station"
+  assert_file "$F/lib/common.sh"; assert_file "$F/services/base/service.conf"; assert_file "$F/bin/localproxy"
+  assert_no_file "$F/aws"; assert_no_file "$F/tests"; assert_no_file "$F/mgt-station"
   grep -q "exec sudo -u iot-fleet /opt/iot-fleet/iotctl" "$T/sroot/usr/local/bin/iotctl"
-  # the published baseline checksum is the Pi's
-  assert_eq "$(cut -c1-64 "$T/sroot/etc/iot-fleet/public/host-prep.sha256")" "$(sha256sum "$REPO/edge/host-prep.sh" | cut -c1-64)"
+  # what a device needs from the station is published, and nothing else
+  assert_file "$T/sroot/etc/iot-fleet/public/station-ca.pem"; assert_file "$T/sroot/etc/iot-fleet/public/station.conf"
+  assert_no_file "$T/sroot/etc/iot-fleet/public/host-prep.sha256"
   # a stale file from an older layout is removed on re-install
   mkdir -p "$F/station"; touch "$F/station/iotctl"
   run_ok "$T/ms/install.sh" --env "$REPO/tests/fixtures/station.env"
@@ -57,16 +57,15 @@ test_mgt_station_works_on_its_own() {
   run_ok "$T/ms/ops/release.sh" render Base-Canary b1
 }
 
-# workstation/ needs only itself, edge/ (the device baseline it puts in images)
-# and the service registry mgt-station/services/ (rings, data prefixes for policies).
-test_workstation_works_with_only_edge_and_registry() {
-  mkdir -p "$T/repo/mgt-station"; cp -r "$REPO/workstation" "$REPO/edge" "$T/repo/"
+# aws/ needs only itself and the service registry mgt-station/services/ (rings).
+test_aws_scripts_work_with_only_the_registry() {
+  mkdir -p "$T/repo/mgt-station"; cp -r "$REPO/aws" "$T/repo/"
   cp -r "$REPO/mgt-station/services" "$T/repo/mgt-station/"
-  run_ok "$T/repo/workstation/lib/policy.sh" render --out "$T/pol"
+  run_ok "$T/repo/aws/lib/policy.sh" render --out "$T/pol"
   assert_file "$T/pol/thing.json"; assert_file "$T/pol/fleet-scp.json"
-  # Step 3.9: a relative CA path is read from where you ran it, not workstation/
+  # Step 2.6: a relative CA path is read from where you ran it, not aws/
   mkdir -p "$T/here"; echo "not a certificate" > "$T/here/ca.pem"
-  OUT="$(cd "$T/here" && "$T/repo/workstation/8_create_station-role.sh" rolesanywhere ca.pem 2>&1)" && fail "accepted a non-CA file"
+  OUT="$(cd "$T/here" && "$T/repo/aws/8_create_station-role.sh" rolesanywhere ca.pem 2>&1)" && fail "accepted a non-CA file"
   assert_contains "$OUT" "is not a CA certificate"
 }
 

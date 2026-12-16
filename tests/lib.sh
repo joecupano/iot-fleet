@@ -51,14 +51,13 @@ for k in sys.argv[2].split("."):
     d = d[int(k)] if k.isdigit() else d[k]
 print(d if not isinstance(d,(dict,list)) else json.dumps(d, sort_keys=True))' "$1" "$2"; }
 
-write_base_manifest() {  # write_base_manifest <rel> <securetunneling> [logforwarder] [hostupdate]
+write_base_manifest() {  # write_base_manifest <rel> <securetunneling> [logforwarder]
   mkdir -p "$FLEET_STATE_DIR/releases/base"
   cat > "$FLEET_STATE_DIR/releases/base/$1.env" <<EOF
 SERVICE=Base
 RELEASE=$1
 COMPONENT=aws.greengrass.SecureTunneling=$2
 COMPONENT=aws.greengrass.SystemLogForwarder=${3:-1.0.3}
-COMPONENT=com.ne2z.platform.HostUpdate=${4:-1.0.0}
 EOF
 }
 

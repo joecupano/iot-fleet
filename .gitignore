@@ -1,6 +1,6 @@
 # Generated locally; may contain account IDs, ARNs or device identities.
-# The steps write these under workstation/ (and workstation/image.sh keeps the
-# downloaded Greengrass .deb in workstation/build/; artifacts.lock IS committed).
+# The steps write these under aws/ (and keep the
+# downloaded Greengrass .deb in aws/build/; artifacts.lock IS committed).
 env.sh
 # ...but the synthetic test fixture is committed
 !tests/fixtures/env.sh

@@ -33,7 +33,7 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
   export FLEET_STATE_DIR="$T" FLEET_ENV_FILE="$REPO/tests/fixtures/env.sh" PATH="$REPO/tests/fakes:$PATH"
   export FAKE_AWS_LOG="$T/aws.log" FAKE_AWS_STATE="$T/fake"
   mkdir -p "$T/releases/base"
-  printf 'SERVICE=Base\nRELEASE=r1\nCOMPONENT=aws.greengrass.SecureTunneling=2.0.1\nCOMPONENT=aws.greengrass.SystemLogForwarder=1.0.3\nCOMPONENT=com.ne2z.platform.HostUpdate=1.0.0\n' > "$T/releases/base/r1.env"
+  printf 'SERVICE=Base\nRELEASE=r1\nCOMPONENT=aws.greengrass.SecureTunneling=2.0.1\nCOMPONENT=aws.greengrass.SystemLogForwarder=1.0.3\n' > "$T/releases/base/r1.env"
   for ring in $(python3 -I mgt-station/lib/fleetlib.py rings --services mgt-station/services); do mgt-station/ops/release.sh render "$ring" r1 >/dev/null; done
   mgt-station/ops/policy.sh render --out "$T/policies" >/dev/null 2>&1
   (set -a; . "$REPO/tests/fixtures/env.sh"; python3 -I mgt-station/lib/fleetlib.py render-policy station --out "$T/policies/station.json")

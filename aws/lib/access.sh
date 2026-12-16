@@ -1,6 +1,6 @@
 # shellcheck shell=bash
-# CloudTrail and access-alert helpers shared by workstation/9_create_access-controls.sh
-# (fleet account) and workstation/setup-org.sh (management account). Source after
+# CloudTrail and access-alert helpers shared by aws/9_create_access-controls.sh
+# (fleet account) and aws/setup-org.sh (management account). Source after
 # lib/common.sh. Every AWS call goes through "${AWSC[@]}", which the caller sets
 # (for example AWSC=(aws) or AWSC=(aws --profile fleet-org)).
 

@@ -2,7 +2,7 @@
 
 Documentation for every AWS service and API this project uses, grouped by where it appears. Identity, credential and certificate management comes first because it carries the most risk. Verify links against current AWS documentation, since AWS reorganizes pages occasionally.
 
-Steps are named as in [FIRST-TIME-SETUP.md](FIRST-TIME-SETUP.md#part-3-aws-resources-scripts): "Step 3.6" is the guide step that runs `workstation/5_create-token-exchange-role-n-alias.sh`. The table in Part 3 of the guide maps each script to its step.
+Steps are named as in [FIRST-TIME-SETUP.md](FIRST-TIME-SETUP.md#part-2-aws-resources-scripts): "Step 2.3" is the guide step that runs `aws/5_create-token-exchange-role-n-alias.sh`. The table in Part 2 of the guide maps each script to its step.
 
 ## 1. Identity, credentials and certificates
 
@@ -25,7 +25,7 @@ Used by Steps 3.1 and 3.2 (`aws configure sso`, `aws sso login`). The administra
 - [IAM security best practices (temporary credentials over long-term keys)](https://docs.aws.amazon.com/IAM/latest/UserGuide/best-practices.html)
 - [`aws sts get-caller-identity`](https://docs.aws.amazon.com/cli/latest/reference/sts/get-caller-identity.html)
 
-### 1.1a Accounts, people and guardrails (Part 2, Step 3.4 `workstation/setup-org.sh`, Step 3.10, Part 5)
+### 1.1a Accounts, people and guardrails (Part 1, Step 2.2 `aws/setup-org.sh`, Step 2.7, Part 4)
 
 Used to put the fleet in its own member account, guard it with a service control policy, give people read-only and break-glass permission sets alongside the administrators' standing access, and alert on Identity Center and Organization changes, elevated sessions and root activity.
 
@@ -52,7 +52,7 @@ Used to put the fleet in its own member account, guard it with a service control
 
 ### 1.2 Management station credentials: EC2 instance profile
 
-Used by Step 3.9 with `ec2` and `CRED_MODE=ec2`. The management station receives `IoTFleetStationRole` through the instance profile, and no access keys are created.
+Used by Step 2.6 with `ec2` and `CRED_MODE=ec2`. The management station receives `IoTFleetStationRole` through the instance profile, and no access keys are created.
 
 - [IAM roles for Amazon EC2](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/iam-roles-for-amazon-ec2.html)
 - [Using instance profiles](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2_instance-profiles.html)
@@ -67,7 +67,7 @@ Used by Step 3.9 with `ec2` and `CRED_MODE=ec2`. The management station receives
 
 ### 1.3 Management station credentials: IAM Roles Anywhere (on-premises)
 
-Used by Step 3.9 (run in Step 4.5) with `rolesanywhere <ca.pem>` and `CRED_MODE=rolesanywhere`. The management station's private CA signs a certificate that the management station exchanges for temporary role credentials. The CA certificate is the only item handed to the administrator, and it contains no secrets.
+Used by Step 2.6 (run in Step 3.5) with `rolesanywhere <ca.pem>` and `CRED_MODE=rolesanywhere`. The management station's private CA signs a certificate that the management station exchanges for temporary role credentials. The CA certificate is the only item handed to the administrator, and it contains no secrets.
 
 - [What is IAM Roles Anywhere](https://docs.aws.amazon.com/rolesanywhere/latest/userguide/introduction.html)
 - [Getting started: trust anchor, profile, role](https://docs.aws.amazon.com/rolesanywhere/latest/userguide/getting-started.html)
@@ -107,7 +107,7 @@ Used by enrollment (`create-certificate-from-csr`), rotation and retirement. Eac
 
 ### 1.5 Device authorization: IoT policies and thing policy variables
 
-Used by Step 3.7 (`IoTFleetCoreDevicePolicy`). The policy is bound to each device's own thing, so a device can act only as itself.
+Used by Step 2.4 (`IoTFleetCoreDevicePolicy`). The policy is bound to each device's own thing, so a device can act only as itself.
 
 - [AWS IoT Core policies](https://docs.aws.amazon.com/iot/latest/developerguide/iot-policies.html)
 - [AWS IoT Core policy variables (`iot:Connection.Thing.ThingName` and others)](https://docs.aws.amazon.com/iot/latest/developerguide/iot-policy-variables.html)
@@ -127,7 +127,7 @@ Used by Step 3.7 (`IoTFleetCoreDevicePolicy`). The policy is bound to each devic
 
 ### 1.6 Device access to AWS services: token exchange role and role alias
 
-Used by Step 3.6. A device presents its X.509 certificate to the IoT credentials provider and receives short-lived credentials. This is how it downloads component artifacts and writes its own Greengrass logs.
+Used by Step 2.3. A device presents its X.509 certificate to the IoT credentials provider and receives short-lived credentials. This is how it writes its own Greengrass logs, and downloads AWS-provided component artifacts from any `DEVICE_EXTRA_BUCKETS`.
 
 - [Authorizing direct calls to AWS services using the IoT credentials provider](https://docs.aws.amazon.com/iot/latest/developerguide/authorizing-direct-aws.html)
 - [Role alias (`CreateRoleAlias`)](https://docs.aws.amazon.com/iot/latest/developerguide/authorizing-direct-aws.html#create-role-alias)
@@ -155,7 +155,7 @@ Used by enrollment and `iotctl tunnel`. Tunnels replace inbound SSH on the devic
 - [Provisioning devices that have device certificates (background on the options)](https://docs.aws.amazon.com/iot/latest/developerguide/provision-wo-cert.html)
 - [Device provisioning overview](https://docs.aws.amazon.com/iot/latest/developerguide/iot-provision.html)
 
-## 2. AWS IoT Core: things and groups (Steps 3.7 and 3.8, enrollment)
+## 2. AWS IoT Core: things and groups (Steps 2.4 and 2.5, enrollment)
 
 - [Managing things with the registry](https://docs.aws.amazon.com/iot/latest/developerguide/thing-registry.html)
 - [Thing groups](https://docs.aws.amazon.com/iot/latest/developerguide/thing-groups.html)
@@ -178,7 +178,7 @@ Used by enrollment and `iotctl tunnel`. Tunnels replace inbound SSH on the devic
 - [Job rollout, abort and timeout configuration](https://docs.aws.amazon.com/iot/latest/developerguide/jobs-configurations-details.html)
 - [`aws iot create-job`](https://docs.aws.amazon.com/cli/latest/reference/iot/create-job.html), [`describe-job-execution`](https://docs.aws.amazon.com/cli/latest/reference/iot/describe-job-execution.html), [`cancel-job-execution`](https://docs.aws.amazon.com/cli/latest/reference/iot/cancel-job-execution.html)
 
-## 3. AWS IoT Greengrass (Steps 3.6 and 3.8, releases, host updates)
+## 3. AWS IoT Greengrass (Steps 2.3 and 2.5, releases)
 
 - [What is AWS IoT Greengrass](https://docs.aws.amazon.com/greengrass/v2/developerguide/what-is-iot-greengrass.html)
 - [Greengrass nucleus lite](https://docs.aws.amazon.com/greengrass/v2/developerguide/greengrass-nucleus-lite-component.html)
@@ -186,8 +186,6 @@ Used by enrollment and `iotctl tunnel`. Tunnels replace inbound SSH on the devic
 - [Greengrass device authentication and authorization](https://docs.aws.amazon.com/greengrass/v2/developerguide/device-auth.html)
 - [Greengrass device service role (token exchange)](https://docs.aws.amazon.com/greengrass/v2/developerguide/device-service-role.html)
 - [Minimal IoT policy for Greengrass core devices](https://docs.aws.amazon.com/greengrass/v2/developerguide/device-auth.html#greengrass-core-minimal-iot-policy)
-- [Develop Greengrass components](https://docs.aws.amazon.com/greengrass/v2/developerguide/develop-greengrass-components.html)
-- [Component recipe reference](https://docs.aws.amazon.com/greengrass/v2/developerguide/component-recipe-reference.html)
 - [Create deployments](https://docs.aws.amazon.com/greengrass/v2/developerguide/create-deployments.html)
 - [Deployment configuration, rollout and timeout settings](https://docs.aws.amazon.com/greengrass/v2/developerguide/deployments-configuration.html)
 - [`aws greengrassv2 create-deployment`](https://docs.aws.amazon.com/cli/latest/reference/greengrassv2/create-deployment.html)
@@ -196,36 +194,14 @@ Used by enrollment and `iotctl tunnel`. Tunnels replace inbound SSH on the devic
 - [`aws greengrassv2 get-core-device`](https://docs.aws.amazon.com/cli/latest/reference/greengrassv2/get-core-device.html)
 - [`aws greengrassv2 list-installed-components`](https://docs.aws.amazon.com/cli/latest/reference/greengrassv2/list-installed-components.html)
 - [`aws greengrassv2 describe-component`](https://docs.aws.amazon.com/cli/latest/reference/greengrassv2/describe-component.html)
-- [`aws greengrassv2 create-component-version`](https://docs.aws.amazon.com/cli/latest/reference/greengrassv2/create-component-version.html)
 
-- [Ubuntu snapshot service](https://snapshot.ubuntu.com/) (not AWS, and used only by the workstation: `workstation/hostupdate.sh` builds change sets from a snapshot; devices never contact it; see [Ubuntu's announcement](https://ubuntu.com/blog/ubuntu-snapshots-on-azure-ensuring-predictability-and-consistency-in-cloud-deployments))
 
-## 4. Amazon S3 (Steps 3.5 and 3.6, release artifacts)
+## 4. Amazon S3 (Step 2.3, device access only)
 
-The artifact bucket blocks public access, uses encryption, versioning and an HTTPS-only policy, and denies device writes.
+This project creates no S3 bucket for the fleet. Devices have no S3 write access, and read access only to the AWS-owned Greengrass artifact buckets you list in `DEVICE_EXTRA_BUCKETS`. The only bucket the scripts create is the CloudTrail bucket (see Step 2.2 above).
 
 - [Security best practices for Amazon S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/security-best-practices.html)
-- [Blocking public access](https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-control-block-public-access.html)
-- [Default encryption (SSE-S3)](https://docs.aws.amazon.com/AmazonS3/latest/userguide/default-bucket-encryption.html)
-- [Versioning](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Versioning.html)
 - [Bucket policies and requiring HTTPS (`aws:SecureTransport`)](https://docs.aws.amazon.com/AmazonS3/latest/userguide/example-bucket-policies.html#example-bucket-policies-HTTP-HTTPS)
-- [Bucket policy examples](https://docs.aws.amazon.com/AmazonS3/latest/userguide/example-bucket-policies.html)
-- [Policy resources and actions for S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/security_iam_service-with-iam.html)
-- [`aws s3api create-bucket`](https://docs.aws.amazon.com/cli/latest/reference/s3api/create-bucket.html)
-- [`aws s3api put-public-access-block`](https://docs.aws.amazon.com/cli/latest/reference/s3api/put-public-access-block.html)
-- [`aws s3api get-public-access-block`](https://docs.aws.amazon.com/cli/latest/reference/s3api/get-public-access-block.html)
-- [`aws s3api put-bucket-encryption`](https://docs.aws.amazon.com/cli/latest/reference/s3api/put-bucket-encryption.html)
-- [`aws s3api get-bucket-encryption`](https://docs.aws.amazon.com/cli/latest/reference/s3api/get-bucket-encryption.html)
-- [`aws s3api put-bucket-versioning`](https://docs.aws.amazon.com/cli/latest/reference/s3api/put-bucket-versioning.html)
-- [`aws s3api get-bucket-versioning`](https://docs.aws.amazon.com/cli/latest/reference/s3api/get-bucket-versioning.html)
-- [`aws s3api put-bucket-policy`](https://docs.aws.amazon.com/cli/latest/reference/s3api/put-bucket-policy.html)
-- [`aws s3api get-bucket-policy`](https://docs.aws.amazon.com/cli/latest/reference/s3api/get-bucket-policy.html)
-- [`aws s3api put-bucket-lifecycle-configuration`](https://docs.aws.amazon.com/cli/latest/reference/s3api/put-bucket-lifecycle-configuration.html)
-- [`aws s3api head-bucket`](https://docs.aws.amazon.com/cli/latest/reference/s3api/head-bucket.html)
-- [`aws s3api put-object`](https://docs.aws.amazon.com/cli/latest/reference/s3api/put-object.html)
-- [`aws s3api list-objects-v2`](https://docs.aws.amazon.com/cli/latest/reference/s3api/list-objects-v2.html)
-- [`aws s3 cp`](https://docs.aws.amazon.com/cli/latest/reference/s3/cp.html)
-- [`aws s3 ls`](https://docs.aws.amazon.com/cli/latest/reference/s3/ls.html)
 
 ## 5. Amazon CloudWatch Logs (status and diagnostics)
 

@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# Step 3.7: Scoped IoT policy for core devices ($DEVICE_POLICY)
+# Step 2.4: Scoped IoT policy for core devices ($DEVICE_POLICY)
 # Attached to each Pi's own certificate. Every grant is bound to the thing the
 # certificate is (exclusively) attached to, via ${iot:Connection.Thing.ThingName}:
 #   - connect only as client <thing> / <thing>#N, and only if attached
@@ -16,7 +16,7 @@
 # Safe to re-run: if the policy exists and differs, a new default version is
 # created (oldest non-default version pruned at the 5-version limit).
 #
-# WORKSTATION
+# ADMINISTRATOR MACHINE
 set -euo pipefail
 cd "$(dirname "$0")" || exit 1
 source lib/common.sh

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# workstation/setup-org.sh: permission sets, the fleet SCP, the organization trail and
+# aws/setup-org.sh: permission sets, the fleet SCP, the organization trail and
 # management-account alerts, against the fake AWS CLI. Fleet account
 # 111122223333 (fixture env.sh), management account 444455556666.
 source "$(dirname "$0")/lib.sh"
-ORG="$REPO/workstation/setup-org.sh"
+ORG="$REPO/aws/setup-org.sh"
 EMAIL=alerts@example.com
 MGMT=444455556666
 TOPIC=arn:aws:sns:us-east-1:$MGMT:iot-fleet-access-alerts
