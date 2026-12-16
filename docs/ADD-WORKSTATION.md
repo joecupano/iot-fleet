@@ -31,7 +31,7 @@ You need:
 
 ### 1. Build the workstation
 
-Follow [Part 1](FIRST-TIME-SETUP.md#part-1-the-administrator-workstation): Step 1.1 for the base tools and the VM size (60 GB disk), Step 1.2 to clone `https://github.com/joecupano/aprs-fleet` and run the tests, and Step 1.3 for the image-building tools if this workstation will build images.
+Follow [Part 1](FIRST-TIME-SETUP.md#part-1-the-administrator-workstation): Step 1.1 for the base tools and the VM size (60 GB disk), Step 1.2 to clone `https://github.com/joecupano/iot-fleet` and run the tests, and Step 1.3 for the image-building tools if this workstation will build images.
 
 ### 2. Sign in to AWS and write `env.sh`
 
@@ -78,7 +78,7 @@ All five should succeed. The two account IDs must differ, and the `fleet` one mu
 
 ```bash
 git log -1 --format=%h                                          # here
-ssh <you>@<management-station> 'git -C ~/aprs-fleet log -1 --format=%h'
+ssh <you>@<management-station> 'git -C ~/iot-fleet log -1 --format=%h'
 ```
 
 If they differ, update the older one (`git pull`). If the repository's history was ever rewritten, use `git fetch origin && git reset --hard origin/main` on a clone that has no local work.

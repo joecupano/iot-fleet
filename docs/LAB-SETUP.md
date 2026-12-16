@@ -329,8 +329,8 @@ Details: [Closing a member account](https://docs.aws.amazon.com/organizations/la
 aws configure list-profiles                     # remove the fleet, fleet-org and fleet-old sections from ~/.aws/config
 rm -rf ~/.aws/sso/cache ~/.aws/cli/cache
 # local state in the clone: env.sh, ca.pem, build/, ssh/, releases history, enrollments ...
-git -C ~/source/aprs-fleet clean -ndX           # preview: lists only files .gitignore covers
-git -C ~/source/aprs-fleet clean -fdX           # delete them
+git -C ~/source/iot-fleet clean -ndX           # preview: lists only files .gitignore covers
+git -C ~/source/iot-fleet clean -fdX           # delete them
 # old host key: the new management station gets a new one
 ssh-keygen -R <management-station>
 ```

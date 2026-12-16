@@ -161,6 +161,19 @@ APRS (`mgt-station/services/aprs/`):
 
 ## Adding a service
 
+APRS is the first service, not the only one. Any number of services can share the fleet; each gets its own pair of rings (`<SERVICE>-Canary`, `<SERVICE>-Prod`), its own components and its own S3 prefix, and each device runs exactly one. The steps below use `adsb` as the example name.
+
+**Quick start:** copy the APRS service as a template, then rename it.
+
+```bash
+cp -r mgt-station/services/aprs mgt-station/services/adsb
+cd mgt-station/services/adsb
+# rename each component folder to com.ne2z.adsb.<Name>, and edit:
+#   service.conf, deployment.template.json, components/*/recipe.yaml
+# drop APRS-specific files (Direwolf/rtl_fm artifacts, artifact.lock, *.zip) and add your own
+cd ../../.. && tests/run.sh
+```
+
 1. **Create the folder** `mgt-station/services/<service>/` (lowercase, for example `adsb/`). [SERVICE-AUTHORING.md](SERVICE-AUTHORING.md) covers what components may rely on and how to write them. The folder holds:
    - **`service.conf`**: see `services/aprs/service.conf` for every key.
      - `SERVICE` names the rings (`ADSB` gives `ADSB-Canary` and `ADSB-Prod`).

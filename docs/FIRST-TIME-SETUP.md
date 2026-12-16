@@ -86,11 +86,11 @@ The AWS CLI is installed by a script in Step 3.1. Do not use the Ubuntu `awscli`
 Clone the repository on the workstation. This clone is **the workstation's clone**; the management station gets its own in Step 4.2. Everything you run on the workstation is in `workstation/`; the management station never runs or installs those files.
 
 ```bash
-git clone https://github.com/joecupano/aprs-fleet aprs-fleet && cd aprs-fleet
+git clone https://github.com/joecupano/iot-fleet iot-fleet && cd iot-fleet
 tests/run.sh                     # all local checks; no AWS, network or device needed
 ```
 
-From here on, run workstation commands from this `aprs-fleet` directory.
+From here on, run workstation commands from this `iot-fleet` directory.
 
 Every script the documentation invokes is committed executable (Git mode `100755`). On a filesystem that drops executable bits, run scripts with `bash <script>`.
 
@@ -119,7 +119,7 @@ The workstation scripts only *sign in* to an existing IAM Identity Center. They 
 | Account | Holds | Who signs in |
 |---|---|---|
 | **management account** (the Organization's) | the Organization, IAM Identity Center, the service control policy, the organization trail. No fleet resources | rarely: Organization-level changes only |
-| **fleet account** (for example `aprs-fleet`), a member | everything Steps 3.5 to 3.10 create; the management station's role | the management station (its role); people through their permission sets |
+| **fleet account** (for example `iot-fleet`), a member | everything Steps 3.5 to 3.10 create; the management station's role | the management station (its role); people through their permission sets |
 
 This split is needed because a service control policy never applies to the management account, so only a member account can be guarded by one. It also keeps fleet administrators out of the Organization itself.
 
@@ -145,7 +145,7 @@ The root user can't be restricted or locked out, so after this setup it's for em
 
 **Create the Organization.** Go to the [AWS Organizations console](https://console.aws.amazon.com/organizations/v2/home) and choose **Create an organization**. Leave **all features** on. The account you are signed in to becomes the **management account**. AWS may email a verification link to that account's address: open it.
 
-**Create the fleet account.** In Organizations, open **AWS accounts**, then choose **Add an AWS account → Create an AWS account**. Use the account name `aprs-fleet` and an email address no other AWS account uses. Leave the **IAM role name** at its default (`OrganizationAccountAccessRole`).
+**Create the fleet account.** In Organizations, open **AWS accounts**, then choose **Add an AWS account → Create an AWS account**. Use the account name `iot-fleet` and an email address no other AWS account uses. Leave the **IAM role name** at its default (`OrganizationAccountAccessRole`).
 
 **Secure the new account's root user.** Go to <https://console.aws.amazon.com>, choose **Root user**, enter the new account's email address, and choose **Forgot password?** to set one. Then repeat Step 2.1 in that account (MFA, no access keys). Sign out, then sign back in to the management account for the next steps.
 
@@ -212,11 +212,11 @@ The list now shows both `AdministratorAccess` (4 hours) and `IoTFleetOrgAdminist
 
 > **Where:** AWS console · **Account:** management account · **Needs:** Steps 2.5 to 2.7 · **Done when:** each assignment appears under AWS accounts
 
-In the IAM Identity Center console, choose **Multi-account permissions → AWS accounts** in the left menu. The page shows the Organization as a tree. An account that sits inside an organizational unit (for example `aprs-fleet` inside `APRS-OU`) is hidden until you expand **Root** and then the unit. Make both assignments below. For each: tick the account, choose **Assign users or groups**, open the **Groups** tab and tick the group, choose **Next**, tick the permission set, choose **Next**, then **Submit**.
+In the IAM Identity Center console, choose **Multi-account permissions → AWS accounts** in the left menu. The page shows the Organization as a tree. An account that sits inside an organizational unit (for example `iot-fleet` inside `APRS-OU`) is hidden until you expand **Root** and then the unit. Make both assignments below. For each: tick the account, choose **Assign users or groups**, open the **Groups** tab and tick the group, choose **Next**, tick the permission set, choose **Next**, then **Submit**.
 
 | Tick this account | Group | Permission set |
 |---|---|---|
-| the **fleet account** (`aprs-fleet`) | `IoTFleetAdmins` | `AdministratorAccess` |
+| the **fleet account** (`iot-fleet`) | `IoTFleetAdmins` | `AdministratorAccess` |
 | the **management account** | `IoTFleetOrgAdmins` | `IoTFleetOrgAdministrator` |
 
 The **management account** is the account you signed in to as root to create the Organization (Step 2.2). It has its own account name, not "management account". In the tree it sits directly under **Root**, beside `APRS-OU`, not inside it. The Organizations console (**AWS accounts**) marks it **Management account**, and its account ID is the one shown at the top right of the console when you are signed in to it.
@@ -229,7 +229,7 @@ Assign to the **group**, not to your user. One group then controls who holds the
 
 > **Where:** browser · **Account:** fleet and management accounts · **Needs:** Steps 2.6 to 2.8 · **Done when:** the access portal lists the fleet account with `AdministratorAccess` and the management account with `IoTFleetOrgAdministrator`
 
-Open your **AWS access portal URL** in a browser. It is on the Identity Center **Dashboard**, under **Settings summary** (Step 2.3 noted it). Sign in as your user with the password and MFA from Step 2.6. On the **Accounts** tab, expand each account and confirm that `aprs-fleet` offers `AdministratorAccess` and the management account offers `IoTFleetOrgAdministrator`.
+Open your **AWS access portal URL** in a browser. It is on the Identity Center **Dashboard**, under **Settings summary** (Step 2.3 noted it). Sign in as your user with the password and MFA from Step 2.6. On the **Accounts** tab, expand each account and confirm that `iot-fleet` offers `AdministratorAccess` and the management account offers `IoTFleetOrgAdministrator`.
 
 **You now have what Step 3.2 asks for:** the AWS access portal URL and the Identity Center region. Keep both at hand.
 
@@ -491,9 +491,9 @@ You set up the management station from the workstation over SSH.
 
 ### Step 4.2: Get the repository on the management station
 
-> **Where:** management station · **Needs:** Step 4.1 · **Done when:** `cd aprs-fleet` works on the management station
+> **Where:** management station · **Needs:** Step 4.1 · **Done when:** `cd iot-fleet` works on the management station
 
-**Get this repository** onto the management station (`git clone https://github.com/joecupano/aprs-fleet aprs-fleet`, then `cd aprs-fleet`). Every later command on the management station runs from this clone. Install nothing else by hand: `install.sh` (Step 4.4) installs AWS CLI v2 and the other tools. Don't run the scripts in `workstation/` here.
+**Get this repository** onto the management station (`git clone https://github.com/joecupano/iot-fleet iot-fleet`, then `cd iot-fleet`). Every later command on the management station runs from this clone. Install nothing else by hand: `install.sh` (Step 4.4) installs AWS CLI v2 and the other tools. Don't run the scripts in `workstation/` here.
 
 ### Step 4.3: Create `station.env`
 

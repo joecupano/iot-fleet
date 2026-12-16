@@ -217,7 +217,7 @@ Every `iotctl` command is written to `/var/log/iot-fleet/audit.log` and to syslo
 The management station runs a read-only copy of this repository from `/opt/iot-fleet`. To update it, pull the new code into the management station's clone and re-run the installer:
 
 ```bash
-cd ~/aprs-fleet && git pull
+cd ~/iot-fleet && git pull
 sudo mgt-station/install.sh --env station.env
 ```
 

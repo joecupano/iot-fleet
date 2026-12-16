@@ -99,7 +99,7 @@ New to the project? Start with [docs/FIRST-TIME-SETUP.md](docs/FIRST-TIME-SETUP.
 Each top-level folder holds what runs in one place. `mgt-station/install.sh` copies `mgt-station/`, and nothing else, to the management station.
 
 ```
-aprs-fleet/
+iot-fleet/
 ├── workstation/                     # ADMINISTRATOR WORKSTATION (runs from the checkout; never installed elsewhere)
 │   ├── 1_install_aws-cli.sh … 9_create_access-controls.sh
 │   │                                #   AWS setup in the fleet account, in order (your SSO login)

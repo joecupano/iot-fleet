@@ -35,11 +35,11 @@ sudo apt install -y git curl unzip openssl python3 openssh-client
 ### Step 1.2: Clone the repository and run the tests (workstation)
 
 ```bash
-git clone https://github.com/joecupano/aprs-fleet && cd aprs-fleet
+git clone https://github.com/joecupano/iot-fleet && cd iot-fleet
 tests/run.sh                                   # offline checks; must pass
 ```
 
-Run every later workstation command from this `aprs-fleet` directory.
+Run every later workstation command from this `iot-fleet` directory.
 
 ### Step 1.3: Install the image-building tools (workstation; needed for Part 6)
 
@@ -63,7 +63,7 @@ Everything is done in the AWS console, in the management account. Click-by-click
 | Step | Do this | Done when |
 |---|---|---|
 | [2.1](FIRST-TIME-SETUP.md#step-21-secure-the-root-user) | Root user: MFA on, no access keys | root has MFA and no keys |
-| [2.2](FIRST-TIME-SETUP.md#step-22-create-the-organization-and-the-fleet-account) | An AWS Organization (all features) with one new member account, the **fleet account** (for example `aprs-fleet`). Root MFA on each account | both accounts are listed |
+| [2.2](FIRST-TIME-SETUP.md#step-22-create-the-organization-and-the-fleet-account) | An AWS Organization (all features) with one new member account, the **fleet account** (for example `iot-fleet`). Root MFA on each account | both accounts are listed |
 | [2.3](FIRST-TIME-SETUP.md#step-23-enable-iam-identity-center) | IAM Identity Center enabled as an **organization instance** | the dashboard shows it; note its region |
 | [2.4](FIRST-TIME-SETUP.md#step-24-require-mfa-at-every-sign-in) | MFA required at every sign-in | the setting shows "every time" |
 | [2.5](FIRST-TIME-SETUP.md#step-25-create-the-groups) | Groups (exact names): `IoTFleetAdmins`, `IoTFleetOperators`, `IoTFleetBreakGlass`, `IoTFleetOrgAdmins` | all four exist |
@@ -74,7 +74,7 @@ Everything is done in the AWS console, in the management account. Click-by-click
 
 ## Part 3: AWS resources (workstation)
 
-Run these on the **workstation**, from the `aprs-fleet` directory you cloned in Step 1.2. Never run them on the management station; the scripts refuse to.
+Run these on the **workstation**, from the `iot-fleet` directory you cloned in Step 1.2. Never run them on the management station; the scripts refuse to.
 
 ```bash
 workstation/1_install_aws-cli.sh                         # Step 3.1  AWS CLI v2
@@ -124,7 +124,7 @@ ssh <you>@<management-station>
 ### Step 4.2: Get the code (management station)
 
 ```bash
-git clone https://github.com/joecupano/aprs-fleet aprs-fleet && cd aprs-fleet
+git clone https://github.com/joecupano/iot-fleet iot-fleet && cd iot-fleet
 ```
 
 Don't install compilers or `-dev` packages on the management station, and don't run anything in `workstation/` there. `install.sh` installs AWS CLI v2, and `localproxy` and `aws_signing_helper` from `mgt-station/bin/`.
@@ -159,7 +159,7 @@ sudo mgt-station/install.sh --env station.env
 
 ### Step 4.5: Roles Anywhere handoff (on-premises VM only)
 
-This is Step 3.9 for an on-premises station. On the **workstation**, in the cloned `aprs-fleet` directory:
+This is Step 3.9 for an on-premises station. On the **workstation**, in the cloned `iot-fleet` directory:
 
 ```bash
 scp <you>@<management-station>:/etc/iot-fleet/rolesanywhere-ca.pem ca.pem
