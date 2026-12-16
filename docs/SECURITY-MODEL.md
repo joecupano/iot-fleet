@@ -68,11 +68,11 @@ The station CA and the Roles Anywhere CA are two separate CAs, both on the manag
 
 | Resource | Allows only | Created in |
 |---|---|---|
-| S3 data and artifact buckets | no public access, encryption at rest, versioning, HTTPS-only requests; devices cannot write to the artifact bucket | Step 3.5 |
-| `GreengrassV2TokenExchangeRole` (devices' AWS role) | read fleet component artifacts; upload under the device's own `<prefix>/thing=<thing>/` for each service data prefix; write its own Greengrass log streams | Step 3.6 |
+| S3 artifact bucket | no public access, encryption at rest, versioning, HTTPS-only requests; devices cannot write to it | Step 3.5 |
+| `GreengrassV2TokenExchangeRole` (devices' AWS role) | read fleet component artifacts; write its own Greengrass log streams (no S3 writes) | Step 3.6 |
 | `IoTFleetCoreDevicePolicy` (IoT policy on each device certificate) | connect, publish and subscribe only as the thing the certificate belongs to; receive only its own tunnel notifications; use only the fleet role alias | Step 3.7 |
 | `IoTFleetStationRole` (management station's AWS role) | fleet operations, with no IAM access, no policy authoring, and SSH tunnels to `edge-*` things only | Step 3.9 |
-| `IoTFleetReadOnly` (people: operators) | viewing fleet things, rings, certificates, deployments, core devices, fleet logs, the APRS data and CloudTrail; no changes | Step 3.4 |
+| `IoTFleetReadOnly` (people: operators) | viewing fleet things, rings, certificates, deployments, core devices, fleet logs and CloudTrail; no changes | Step 3.4 |
 | `IoTFleetBreakGlass` (people: emergencies) | deactivating or revoking certificates, cancelling deployments, closing tunnels, disabling the station's AWS access; nothing that starts or grants anything | Step 3.4 |
 | `IoTFleetGuardrails` (SCP on the fleet account) | denies, to everyone but `IoTFleetStationRole`: deployments, component versions, device certificates, IoT policy and ring changes, jobs and tunnels. Denies changes to the fleet's alerts and trail except from `AdministratorAccess`, and leaving the Organization. Stop actions stay allowed | Step 3.4 |
 

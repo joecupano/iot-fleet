@@ -35,10 +35,9 @@ rotate_rules() {  # rotate_rules <core-last-seen> [prepend]
  {"match": ["update-certificate", "${NEW##*/}", "INACTIVE"], "clear": ["new-active"], "stdout": ""},
  {"match": ["update-certificate", "${OLD##*/}", "INACTIVE"], "set": ["old-inactive"], "stdout": ""},
  {"match": ["update-certificate", "${OLD##*/}", "ACTIVE"], "clear": ["old-inactive"], "stdout": ""},
- {"match": ["list-thing-groups-for-thing"], "stdout": "Base-Canary\tAPRS-Canary"},
+ {"match": ["list-thing-groups-for-thing"], "stdout": "Base-Canary"},
  {"match": ["get-core-device"], "stdout": "HEALTHY\t$1"},
- {"match": ["list-effective-deployments"], "stdout": "SUCCEEDED"},
- {"match": ["list-objects-v2"], "stdout": "2099-01-01T00:00:00+00:00"}
+ {"match": ["list-effective-deployments"], "stdout": "SUCCEEDED"}
 ]
 EOF
 }
@@ -227,7 +226,6 @@ retire_rules() {  # retire_rules <prepend>
  {"match": ["get-core-device"], "stdout": "HEALTHY"},
  {"match": ["list-tunnels"], "when": ["tunnel-closed"], "stdout": "None"},
  {"match": ["list-tunnels", "--thing-name $THING"], "stdout": "0b1c2d3e-0000-4000-8000-000000000009"},
- {"match": ["list-objects-v2"], "stdout": "$(date -u +%Y-%m-%dT%H:%M:%S+00:00)"},
  {"match": ["update-certificate", "REVOKED"], "set": ["revoked"], "stdout": ""},
  {"match": ["detach-policy"], "set": ["pol-detached"], "stdout": ""},
  {"match": ["detach-thing-principal"], "set": ["detached"], "stdout": ""},
@@ -246,7 +244,6 @@ test_retire_preview_is_read_only() {
   assert_contains "$OUT" "${OLD##*/} ACTIVE"
   assert_contains "$OUT" "tunnels:      0b1c2d3e-0000-4000-8000-000000000009"
   assert_contains "$OUT" "SSH host key: pinned"
-  assert_contains "$OUT" "retained"
   assert_no_mutation
 }
 
@@ -275,7 +272,7 @@ test_retire_finishes_partial_state() {
   retire_rules
   # Earlier run revoked + detached the certificate and left the group, then failed
   touch "$FAKE_AWS_STATE"/flag-{revoked,pol-detached,detached,ungrouped}
-  run_ok "$REPO/mgt-station/ops/retire.sh" "$THING" --apply --confirm "$THING" --skip-drain
+  run_ok "$REPO/mgt-station/ops/retire.sh" "$THING" --apply --confirm "$THING"
   assert_aws_count update-certificate 0
   assert_aws_count detach- 0
   assert_aws_count remove-thing-from-thing-group 0

@@ -3,9 +3,7 @@
 # manifest, publish the service's components, render, deploy to the service's
 # canary ring, verify a canary device of every architecture, then promote to
 # its production ring. The Base service carries the platform components
-# (SecureTunneling, SystemLogForwarder) to Base-Canary / Base-Prod; its
-# canaries are verified per architecture AND per service, since every device
-# also runs exactly one service.
+# (SecureTunneling, SystemLogForwarder, HostUpdate) to Base-Canary / Base-Prod.
 #
 #   ops/release.sh services                   registered services, their rings and components
 #   ops/release.sh prepare <svc> <rel> [--component NAME=VERSION]... [--config VAR=VALUE]...
@@ -18,10 +16,10 @@
 #   ops/release.sh history <ring>
 #   ops/release.sh cancel <ring> [--confirm <ring>:cancel]
 #
-# <svc> is a service folder or name (aprs, APRS, base). A release belongs to one
+# <svc> is a service folder or name (base, Base). A release belongs to one
 # service; its ring determines the service. Production needs a canary
 # verification of the same manifest for every architecture in the production
-# ring (Base: every architecture and service).
+# ring.
 set -euo pipefail
 # shellcheck source=../lib/common.sh
 source "$(cd "$(dirname "$0")/.." && pwd)/lib/common.sh"
@@ -32,7 +30,7 @@ source "$FLEET_ROOT/lib/iot.sh"
 # shellcheck source=../lib/jobs.sh
 source "$FLEET_ROOT/lib/jobs.sh"
 
-usage() { sed -n '2,24s/^# \{0,1\}//p' "$0"; exit 2; }
+usage() { sed -n '2,22s/^# \{0,1\}//p' "$0"; exit 2; }
 
 ARCH_RE='^(aarch64|x86_64)$'
 
@@ -65,13 +63,12 @@ check_manifest_lock() {
 
 # --------------------------------------------------------------------- services
 cmd_services() {
-  local dir name data desc info
-  while IFS=$'\t' read -r dir name data desc; do
+  local dir name desc info
+  while IFS=$'\t' read -r dir name desc; do
     info="$(fleetpy service-info "$dir")"
     printf '%s (%s): %s\n' "$name" "$dir" "$desc"
     printf '  rings:       %s-Canary, %s-Prod\n' "$name" "$name"
     printf '  components:  %s\n' "$(sed -n 's/^COMPONENT=//p' <<<"$info" | tr '\n' ' ')"
-    [ "$data" = - ] || printf '  data:        s3://<data bucket>/%s/thing=<thing>/\n' "$data"
     if grep -q '^CONFIG_VAR=' <<<"$info"; then printf '  config:      %s\n' "$(sed -n 's/^CONFIG_VAR=//p' <<<"$info" | tr '\n' ' ')"; fi
   done < <(fleetpy services)
 }
@@ -198,7 +195,7 @@ cmd_render() {
   local ring="${1:-}" rel="${2:-}" out=""; shift 2 || usage
   [ "${1:-}" = "--out" ] && out="$2"
   need_ring "$ring"; valid_release "$rel" || die "invalid release '$rel'"
-  load_env; require_vars AWS_REGION ACCOUNT_ID DATA_BUCKET
+  load_env; require_vars AWS_REGION ACCOUNT_ID
   out="${out:-$(build_dir)/deploy-$ring-$rel.json}"
   release_render "$ring" "$rel" "$out"
   # Administrators cannot read the station's state directory, so show the
@@ -207,16 +204,13 @@ cmd_render() {
   cat "$out"
 }
 
-# Canary keys a production ring needs, one per line. A service ring needs one
-# verified canary per architecture ("aarch64"); the Base ring carries platform
-# components and host updates under every service, so it needs one per
-# architecture and service ("aarch64-aprs").
+# Canary keys a production ring needs, one per line: one verified canary per
+# architecture ("aarch64", "x86_64").
 ring_canary_keys() {
   local t a out=""
   for t in $(none_to_empty "$(aws iot list-things-in-thing-group --thing-group-name "$1" --query things --output text)"); do
     a="$(thing_attr "$t" arch)"
     [[ "$a" =~ $ARCH_RE ]] || die "$t in $1 has no valid arch attribute ('$a'); it was not enrolled with this workflow"
-    if is_base_ring "$1"; then resolve_rings "$t"; a+="-$SERVICE"; fi
     out+="$a"$'\n'
   done
   sort -u <<<"$out" | sed '/^$/d'
@@ -232,7 +226,7 @@ cmd_deploy() {
   done
   need_ring "$ring"; valid_release "$rel" || die "invalid release '$rel'"
   local svc canary; svc="$(ring_service "$ring")"; canary="$(service_fact "$svc" CANARY_RING)"
-  load_env; require_vars AWS_REGION ACCOUNT_ID DATA_BUCKET
+  load_env; require_vars AWS_REGION ACCOUNT_ID
   local out sha; out="$(build_dir)/deploy-$ring-$rel.json"
   release_render "$ring" "$rel" "$out"            # validates everything; no AWS
   sha="$(check_manifest_lock "$svc" "$rel")"
@@ -252,7 +246,7 @@ cmd_deploy() {
   fi
   if [ "$dry" = 1 ]; then log "Dry run: rendered $out (no AWS calls)"; echo "$out"; return 0; fi
   if [ "$prod" = 1 ] && [ "$rollback" = 0 ]; then
-    # Every architecture (Base: architecture and service) already in production
+    # Every architecture already in production
     # must have been verified on a canary.
     local keys key missing=""
     keys="$(ring_canary_keys "$ring")" || exit 1
@@ -318,10 +312,9 @@ host_update_verified() {
 cmd_verify_canary() {
   local svc rel thing; svc="$(need_service "${1:-}")"; rel="${2:-}"; thing="${3:-}"
   valid_release "$rel" || usage; need_thing "$thing"
-  load_env; require_vars DATA_BUCKET
-  local canary prod data sha hist line id
+  load_env
+  local canary prod sha hist line id
   canary="$(service_fact "$svc" CANARY_RING)"; prod="$(service_fact "$svc" PROD_RING)"
-  data="$(service_fact "$svc" DATA_PREFIX)"
   sha="$(check_manifest_lock "$svc" "$rel")"
   hist="$(history_path "$canary")"
   line="$(awk -F'\t' -v r="$rel" -v s="$sha" '$2==r && $4==s' "$hist" 2>/dev/null | tail -1)"
@@ -333,15 +326,11 @@ cmd_verify_canary() {
   ! grep -qw -- "$prod" <<<"$groups" || die "$thing is in both $canary and $prod"
   arch="$(thing_attr "$thing" arch)"
   [[ "$arch" =~ $ARCH_RE ]] || die "$thing has no valid arch attribute ('$arch')"
-  # Base: the canary also stands for the one service it runs, whose uploads must continue.
   local key="$arch"
-  if [ "$canary" = "$BASE_CANARY_RING" ]; then
-    resolve_rings "$thing"; key="$arch-$SERVICE"; data="$(service_fact "$SERVICE" DATA_PREFIX)"
-  fi
 
   local st; st="$(aws greengrassv2 list-effective-deployments --core-device-thing-name "$thing" \
       --query "effectiveDeployments[?deploymentId=='$id'].[coreDeviceExecutionStatus,modifiedTimestamp] | [0]" --output text)"
-  local status="${st%%[[:space:]]*}" done_at="${st##*[[:space:]]}"
+  local status="${st%%[[:space:]]*}"
   if [ "$status" = SUCCEEDED ]; then log "deployment $id: SUCCEEDED on $thing"; else warn "deployment $id on $thing: '$status'"; fails=1; fi
 
   local installed c v row iv ls
@@ -364,16 +353,6 @@ cmd_verify_canary() {
   local health; health="$(aws greengrassv2 get-core-device --core-device-thing-name "$thing" --query status --output text)"
   [ "$health" = HEALTHY ] && log "core device HEALTHY" || { warn "core device status $health"; fails=1; }
 
-  if [ -n "$data" ]; then
-    local since last; since="$(iso_to_epoch "$done_at" 2>/dev/null || iso_to_epoch "$(cut -f1 <<<"$line")")"
-    last="$(aws s3api list-objects-v2 --bucket "$DATA_BUCKET" --prefix "$data/thing=$thing/dt=$(date -u +%F)/" \
-        --query 'max_by(Contents, &LastModified).LastModified' --output text 2>/dev/null || true)"
-    if [ -n "$last" ] && [ "$last" != None ] && [ "$(iso_to_epoch "$last")" -gt "$since" ]; then
-      log "fresh $data upload at $last"
-    else
-      warn "no $data upload from $thing since the deployment completed (latest: ${last:-none})"; fails=1
-    fi
-  fi
   [ "$fails" = 0 ] || die "canary verification failed; do not promote $rel"
   cat > "$(canary_path "$svc" "$rel" "$key")" <<EOF
 RELEASE=$rel
@@ -385,11 +364,7 @@ MANIFEST_SHA256=$sha
 VERIFIED_AT=$(now_iso)
 VERIFIED_BY=$FLEET_ACTOR
 EOF
-  if [ "$canary" = "$BASE_CANARY_RING" ]; then
-    log "Canary verified on $arch running $SERVICE. Production needs every architecture and service in $prod verified; then: iotctl release deploy $prod $rel"
-  else
-    log "Canary verified on $arch. Production needs every architecture in $prod verified; then: iotctl release deploy $prod $rel"
-  fi
+  log "Canary verified on $arch. Production needs every architecture in $prod verified; then: iotctl release deploy $prod $rel"
 }
 
 latest_deployment_id() {

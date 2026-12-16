@@ -26,7 +26,6 @@ import sys
 KEYS = {
     "AWS_REGION": r"^[a-z]{2}(-gov)?-[a-z]+-[0-9]$",
     "ACCOUNT_ID": r"^[0-9]{12}$",
-    "DATA_BUCKET": r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$",
     "ART_BUCKET": r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$",
     "TES_ROLE": r"^[A-Za-z0-9+=,.@_-]{1,64}$",
     "TES_ALIAS": r"^[A-Za-z0-9=,@-]{1,128}$",
@@ -108,7 +107,7 @@ def networks(env):
 
 def device_buckets(env):
     extra = [b for b in env.get("DEVICE_EXTRA_BUCKETS", "").split(",") if b]
-    return [env["DATA_BUCKET"], env["ART_BUCKET"]] + extra
+    return [env["ART_BUCKET"]] + extra
 
 
 def sni_allowlist(env):

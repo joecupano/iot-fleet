@@ -21,7 +21,6 @@ cat > env.sh <<'ENV'
 export AWS_PROFILE=${AWS_PROFILE:-fleet}
 export AWS_REGION=${AWS_REGION:-us-east-1}        # change if you chose another region
 export ACCOUNT_ID=${ACCOUNT_ID:-$(aws sts get-caller-identity --query Account --output text)}
-export DATA_BUCKET=iot-fleet-data-${ACCOUNT_ID}
 export ART_BUCKET=iot-fleet-artifacts-${ACCOUNT_ID}
 export TES_ROLE=GreengrassV2TokenExchangeRole
 export TES_ALIAS=GreengrassV2TokenExchangeRoleAlias
@@ -32,4 +31,4 @@ fi
 source ./env.sh
 source lib/common.sh
 require_member_account "$ACCOUNT_ID"
-echo "Account: $ACCOUNT_ID (member of the Organization)  Region: $AWS_REGION  Data bucket: $DATA_BUCKET"
+echo "Account: $ACCOUNT_ID (member of the Organization)  Region: $AWS_REGION  Artifact bucket: $ART_BUCKET"

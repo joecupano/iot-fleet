@@ -1,13 +1,11 @@
 #!/usr/bin/env bash
 # Self-contained component artifacts: workstation/components/build-artifact.sh,
-# the recipe architecture rule in check-recipe, and the APRS Receiver's device
-# side (unpack-runtime.py, run-receiver.sh). No network: apt-get and apt-cache
+# and the recipe architecture rule in check-recipe. No network: apt-get and apt-cache
 # are stand-ins serving tiny .debs built here; ELF headers are synthesized.
 source "$(dirname "$0")/lib.sh"
 
 B="$REPO/workstation/components/build-artifact.sh"
 FL="$REPO/mgt-station/lib/fleetlib.py"
-RX="$REPO/mgt-station/services/aprs/components/com.ne2z.aprs.Receiver"
 
 # elf <machine number> <file>: a bare ELF64 header (62 = x86-64, 183 = AArch64)
 elf() { python3 -I -c 'import struct,sys
@@ -178,88 +176,6 @@ test_check_recipe_allows_only_aarch64_and_amd64_manifests() {
   recipe "$T/r3" amd64 tool-aarch64.zip
   run_fail python3 -I "$FL" check-recipe --dir "$T/r3" --component com.ne2z.demo.Tool --version 1.0.0
   assert_contains "$OUT" "amd64 manifest ships tool-aarch64.zip (built for aarch64)"
-}
-
-test_receiver_recipe_ships_each_artifact_once_per_arch() {
-  run_ok python3 -I "$FL" check-recipe --dir "$RX" --component com.ne2z.aprs.Receiver --version 2.0.0
-  assert_eq "$OUT" "run-receiver.sh
-unpack-runtime.py
-receiver-aarch64.zip
-receiver-x86_64.zip"
-  assert_eq "$(grep -c 'architecture:' "$RX/recipe.yaml")" 2
-}
-
-test_committed_receiver_artifacts_match_their_build_info() {
-  local a z
-  for a in aarch64 x86_64; do
-    z="$RX/receiver-$a.zip"
-    assert_eq "$(python3 -I -c 'import sys,zipfile; sys.stdout.write(zipfile.ZipFile(sys.argv[1]).read("build-info").decode())' "$z")" "$(cat "$RX/receiver-$a.build-info")"
-    grep -qx "ARCH=$a" "$RX/receiver-$a.build-info"
-    for b in rtl_fm rtl_test direwolf; do grep -q "^FILE=bin/$b " "$RX/receiver-$a.build-info" || fail "$b missing for $a"; done
-    # every pinned package (both arches) is in the build
-    for p in $(sed -n "s/^$( [ $a = aarch64 ] && echo ARM64 || echo AMD64)=//p" "$RX/artifact.lock"); do
-      grep -q "^DEB=${p%%=*}_" "$RX/receiver-$a.build-info" || fail "$p not in the $a build"
-    done
-  done
-}
-
-minizip() {  # minizip <zip> <name=content>...: a runtime zip with a matching build-info
-  python3 -I - "$@" <<'PY'
-import hashlib, sys, zipfile
-out, entries = sys.argv[1], [a.split("=", 1) for a in sys.argv[2:]]
-info = "".join(f"FILE={n} {hashlib.sha256(c.encode()).hexdigest()}\n" for n, c in entries if not n.startswith("!"))
-with zipfile.ZipFile(out, "w") as z:
-    for n, c in entries:
-        z.writestr(n.lstrip("!"), c)
-    z.writestr("build-info", info)
-PY
-}
-
-test_unpack_runtime_installs_and_replaces_atomically() {
-  minizip "$T/a.zip" "bin/rtl_fm=#!/bin/sh
-echo one" "lib/libx.so.1=x"
-  run_ok python3 -I "$RX/unpack-runtime.py" "$T/a.zip" "$T/work/runtime"
-  assert_eq "$(stat -c %a "$T/work/runtime/bin/rtl_fm") $(stat -c %a "$T/work/runtime/lib/libx.so.1")" "755 644"
-  minizip "$T/b.zip" "bin/rtl_fm=two"
-  run_ok python3 -I "$RX/unpack-runtime.py" "$T/b.zip" "$T/work/runtime"
-  assert_eq "$(cat "$T/work/runtime/bin/rtl_fm")" "two"
-  assert_no_file "$T/work/runtime/lib/libx.so.1"        # replaced, not merged
-  assert_eq "$(ls "$T/work")" "runtime"
-}
-
-test_unpack_runtime_refuses_tampered_or_escaping_zips_and_keeps_the_old_runtime() {
-  minizip "$T/a.zip" "bin/rtl_fm=good"
-  python3 -I "$RX/unpack-runtime.py" "$T/a.zip" "$T/work/runtime" >/dev/null
-  minizip "$T/bad.zip" "bin/rtl_fm=good"
-  python3 -I -c 'import sys,zipfile
-z = zipfile.ZipFile(sys.argv[1], "a"); z.writestr("bin/rtl_fm", "evil"); z.close()' "$T/bad.zip" 2>/dev/null
-  run_fail python3 -I "$RX/unpack-runtime.py" "$T/bad.zip" "$T/work/runtime"
-  assert_contains "$OUT" "does not match build-info"
-  assert_eq "$(cat "$T/work/runtime/bin/rtl_fm")" "good"
-  minizip "$T/esc.zip" "!../../escape=x"
-  run_fail python3 -I "$RX/unpack-runtime.py" "$T/esc.zip" "$T/work/runtime"
-  assert_contains "$OUT" "unsafe path"
-  assert_no_file "$T/escape"; assert_no_file "$T/work/escape"
-  assert_eq "$(cat "$T/work/runtime/bin/rtl_fm")" "good"
-}
-
-test_run_receiver_uses_only_the_bundled_runtime() {
-  local rt="$T/work/runtime"
-  mkdir -p "$rt/bin" "$rt/lib" "$rt/share/direwolf"
-  printf '#!/bin/sh\necho "rtl_fm $* LD=$LD_LIBRARY_PATH" >> "%s"\n' "$T/calls" > "$rt/bin/rtl_fm"
-  printf '#!/bin/sh\necho "direwolf $* PWD=$(pwd)" >> "%s"\n' "$T/calls" > "$rt/bin/direwolf"
-  chmod 755 "$rt/bin/"*
-  run_ok env PATH=/usr/bin:/bin bash "$RX/run-receiver.sh" 144.39M 42 0 00000144 N0CALL-10 "$T/logs" "$T/work"
-  assert_contains "$(cat "$T/calls")" "rtl_fm -d 00000144 -f 144.39M"
-  assert_contains "$(cat "$T/calls")" "LD=$rt/lib"
-  assert_contains "$(cat "$T/calls")" "PWD=$rt/share/direwolf"
-  assert_contains "$(cat "$T/calls")" "-l $T/logs -"
-  [ -d "$T/logs" ] || fail "log directory not created"
-  grep -qx 'MYCALL N0CALL-10' "$T/work/direwolf.conf"
-  run_fail bash "$RX/run-receiver.sh" 144.39M 42 0 '0;reboot' N0CALL-10 "$T/logs" "$T/work"
-  assert_contains "$OUT" "neither an index nor a serial"
-  run_fail bash "$RX/run-receiver.sh" 144.39M 42 0 0 N0CALL-10 "$T/logs" "$T/empty"
-  assert_contains "$OUT" "runtime missing"
 }
 
 run_tests

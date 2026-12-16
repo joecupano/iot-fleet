@@ -33,6 +33,6 @@ release_render() {
   need_ring "$ring"; svc="$(ring_service "$ring")"
   local m; m="$(manifest_path "$svc" "$rel")"
   [ -f "$m" ] || die "release manifest $m not found (create it with: iotctl release prepare $svc $rel)"
-  AWS_REGION="${AWS_REGION:-}" ACCOUNT_ID="${ACCOUNT_ID:-}" DATA_BUCKET="${DATA_BUCKET:-}" FLEET_ACTOR="$FLEET_ACTOR" \
+  AWS_REGION="${AWS_REGION:-}" ACCOUNT_ID="${ACCOUNT_ID:-}" FLEET_ACTOR="$FLEET_ACTOR" \
     fleetpy render-deployment --manifest "$m" --ring "$ring" --out "$out"
 }

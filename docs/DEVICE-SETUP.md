@@ -2,13 +2,13 @@
 
 This document walks you through turning a Raspberry Pi 4/5 or an Intel N100 NUC into an enrolled edge device: building its image, preparing each device, and approving it when it first boots. You need a finished [first-time setup](FIRST-TIME-SETUP.md).
 
-You build one image per platform (`rpi`, `nuc`) per management station, and again when the device baseline or Greengrass changes. You repeat the per-device steps for every new device. The image carries no service software: its one service (APRS, ADSB, …) arrives through Greengrass once the device is enrolled into that service's ring.
+You build one image per platform (`rpi`, `nuc`) per management station, and again when the device baseline or Greengrass changes. You repeat the per-device steps for every new device. The image carries no application software: the Base components arrive through Greengrass once the device is enrolled into its ring.
 
 **Images are built entirely on the administrator workstation.** The management station builds nothing and runs no image commands. It only publishes its *public* identity, which every image must contain so that devices can recognise the station: the station CA certificate, the `iot-fleet` SSH public key and its address. `mgt-station/install.sh` writes these to `/etc/iot-fleet/public/` (readable by anyone, no secrets), and the workstation copies them with `scp`. The image scripts refuse to run on the management station.
 
 ## What you need
 
-- **Devices:** a Raspberry Pi 4 or 5, or an Intel N100 NUC, each with wired Ethernet, at least 1 GB RAM and at least 32 GB of storage (SD card for the Pi, internal SSD or eMMC for the NUC). All run Ubuntu 24.04 LTS Server, 64-bit. No keyboard, screen or SSH access is needed once the image is on them. Plus whatever the services need (for APRS: an RTL-SDR dongle and a 2 m antenna).
+- **Devices:** a Raspberry Pi 4 or 5, or an Intel N100 NUC, each with wired Ethernet, at least 1 GB RAM and at least 32 GB of storage (SD card for the Pi, internal SSD or eMMC for the NUC). All run Ubuntu 24.04 LTS Server, 64-bit. No keyboard, screen or SSH access is needed once the image is on them.
 - **On the workstation:** a clone of this repository at the **same commit the management station runs**, SSH access to the management station, `sudo`, and the image tools (`sudo apt install -y xz-utils qemu-utils qemu-user-static binfmt-support cloud-guest-utils e2fsprogs gpg ubuntu-keyring ubuntu-cloudimage-keyring`). For Pis, Raspberry Pi Imager and an SD-card reader; for NUCs, a USB stick for the token (and one to flash the disk from, see step 3). See [Step 1.3](FIRST-TIME-SETUP.md#step-13-install-the-image-building-tools).
 - **Disk space on the workstation:** at least **25 GB free** for one platform, and **50 GB free** if you build both Pi and NUC images, rebuild, or keep older images. The build unpacks the base image to a raw file (about 4 GB, growing to the 8 GB image size while packages install), then compresses it to a `.img.xz` of 1 to 2 GB. The downloaded base image (1.3 GB for the Pi) stays cached under `build/`. A failed build now deletes its partial files; on older versions, remove leftovers with `rm -f build/image/*.img build/image/*.part`. To build on a bigger disk, set `FLEET_STATE_DIR=/path/with/space` for every `workstation/` command: `build/` then lives there instead of in the clone.
 - **On the management station:** an account in the `iot-management` group, for tokens and approval (steps 4, 6 and 7).
@@ -33,8 +33,8 @@ The image is the same for every device of a platform and holds nothing secret: n
 2. It generates its own private key, a CSR (certificate signing request) and an SSH host key. The keys never leave the device.
 3. It connects to the management station's enrollment service over MQTT/TLS. It checks the management station against the station CA built into the image, and logs in with the one-time token, which it reads, in order, from the Pi card's boot partition, the NUC's EFI partition, or a USB stick labelled `IOT-TOKEN`.
 4. It asks to be enrolled, reporting its OS, architecture and platform, then waits. **Nothing happens in AWS yet.**
-5. An administrator checks the request on the management station and approves it into its rings. Only then does AWS IoT issue the device's certificate from its CSR.
-6. The device collects its certificate, starts Greengrass, receives its rings' deployments, and from then on is managed only through AWS: Greengrass deployments (services and host updates), AWS IoT Jobs (reboots, checks, certificate rotation) and, for interactive shells, secure tunnels opened from the management station.
+5. An administrator checks the request on the management station and approves it into its ring. Only then does AWS IoT issue the device's certificate from its CSR.
+6. The device collects its certificate, starts Greengrass, receives its ring's deployments, and from then on is managed only through AWS: Greengrass deployments (platform components and host updates), AWS IoT Jobs (reboots, checks, certificate rotation) and, for interactive shells, secure tunnels opened from the management station.
 
 See [Who proves what, and how](SECURITY-MODEL.md#who-proves-what-and-how) for how the keys and certificates fit together.
 
@@ -99,7 +99,7 @@ git add mgt-station/services/base/components/com.ne2z.platform.HostUpdate/states
 - A firewall that drops all inbound traffic and allows outbound traffic only to the management station.
 - Greengrass nucleus lite for the platform's architecture, from the pinned `.deb`.
 - Two trust anchors: the station CA (for enrollment) and Amazon Root CA 1 (for AWS).
-- What components may use without root: USB devices, USB serial adapters, Bluetooth (BlueZ) and WiFi scan results, plus `/var/lib/iot-services/` for service data.
+- What components may use without root: USB devices, USB serial adapters, Bluetooth (BlueZ) and WiFi scan results, plus `/var/lib/iot-services/` for component data.
 - No service software, no per-device identity and no token.
 
 #### When to build a new image
@@ -179,25 +179,25 @@ workstation/write-tokens.sh                         # several cards or sticks: p
 
 ### 6. Boot and approve (device, then management station)
 
-Put each card in its Pi (or plug the token stick into the NUC), connect the wired network and whatever the device's services need (for APRS, the RTL-SDR dongle and antenna), and power it on. The device moves the token off the card, EFI partition or stick, generates its keys and asks to be enrolled. Then, on the management station:
+Put each card in its Pi (or plug the token stick into the NUC), connect the wired network, and power it on. The device moves the token off the card, EFI partition or stick, generates its keys and asks to be enrolled. Then, on the management station:
 
 ```bash
 iotctl enroll queue                            # thing, token, SSH host key fingerprint, OS, last seen
 iotctl enroll show edge-rpi-1a2b3c4d
-iotctl enroll approve edge-rpi-1a2b3c4d --base Base-Canary --service APRS-Canary
-                                               # ◀ APPROVAL POINT: type edge-rpi-1a2b3c4d:Base-Canary,APRS-Canary
+iotctl enroll approve edge-rpi-1a2b3c4d --base Base-Canary
+                                               # ◀ APPROVAL POINT: type edge-rpi-1a2b3c4d:Base-Canary
 ```
 
 - **The thing name** comes from the hardware: `edge-rpi-…` from the Pi's serial number, `edge-nuc-…` from the NUC's SMBIOS identity and built-in Ethernet MAC. `enroll show` also shows the reported platform (`rpi4`, `rpi5` or `nuc`).
 - **Before approving,** check that the token id and note match the device you prepared. `enroll show` displays who created the token and its note.
 - **Approving:**
   - checks the OS, architecture and platform the device reported (`enroll show`) against the supported targets: an `edge-rpi-…` must report `aarch64`, an `edge-nuc-…` `x86_64`
-  - issues the certificate from the device's CSR, binds it exclusively to the thing, records its `platform` and `arch` as thing attributes, adds the thing to its rings, and pins the device's SSH host key
+  - issues the certificate from the device's CSR, binds it exclusively to the thing, records its `platform` and `arch` as thing attributes, adds the thing to its ring, and pins the device's SSH host key
   - releases the certificate to the device
 - **Which rings:**
   - `--base` is required: exactly one of `Base-Canary` or `Base-Prod`. The Base ring carries the secure tunnel and host updates.
-  - `--service <ring>` is required, exactly once: every device runs exactly one service (for example `APRS-Canary` on one device, `ADSB-Canary` on another). Switch it later with `iotctl rings add <thing> <ring> --switch-service` ([DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md#change-a-devices-rings)).
-  - Enroll new devices into canary rings unless you have a reason not to. Any production ring (`Base-Prod`, `APRS-Prod`, …) also requires `--approve-production`.
+  - `--base <ring>` is required: every device is in exactly one Base ring. Move it later with `iotctl rings add <thing> <ring>` ([DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md#change-a-devices-rings)).
+  - Enroll new devices into `Base-Canary` unless you have a reason not to. `Base-Prod` also requires `--approve-production`.
 - **Refusals:** a request whose thing name is already in use, already in another group, or claimed by two tokens is refused or held as a conflict. `iotctl enroll reject <thing|token> --reason …` closes a request and revokes its token.
 - **Retries:** an interrupted approval is safe to re-run; it never creates a second active certificate.
 
@@ -208,7 +208,7 @@ iotctl enroll verify edge-rpi-1a2b3c4d          # after the device picked up its
 iotctl status edge-rpi-1a2b3c4d                 # deployments and installed components
 ```
 
-The device destroys its token once enrolled. It then runs whatever releases are deployed to its rings. If a ring has no deployment yet, the device waits; publish and deploy one with [APP-MANAGEMENT.md](APP-MANAGEMENT.md#your-first-releases).
+The device destroys its token once enrolled. It then runs whatever releases are deployed to its ring. If the ring has no deployment yet, the device waits; publish and deploy one with [RELEASE-MANAGEMENT.md](RELEASE-MANAGEMENT.md#your-first-release).
 
 ## Network at first boot
 

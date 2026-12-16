@@ -165,7 +165,7 @@ device_step() {
 }
 
 cmd_verify() {
-  local thing="${1:-}"; need_thing "$thing"; load_env; require_vars DATA_BUCKET
+  local thing="${1:-}"; need_thing "$thing"; load_env
   local dir st; dir="$(rot_dir "$thing")"; st="$(get_state "$dir")"
   case "$st" in issued|verified|finalized) ;; *) die "no rotation in progress for $thing (state $st)" ;; esac
   local since fails=0 new; since="$(iso_to_epoch "$(cat "$dir/started_at")")"; new="$(cat "$dir/new.arn")"
@@ -178,9 +178,6 @@ cmd_verify() {
   local dep; dep="$(aws greengrassv2 list-effective-deployments --core-device-thing-name "$thing" \
       --query 'sort_by(effectiveDeployments, &modifiedTimestamp)[-1].coreDeviceExecutionStatus' --output text)"
   [ "$dep" = SUCCEEDED ] && log "latest deployment SUCCEEDED" || { warn "latest deployment status $dep"; fails=1; }
-  # An upload since the switch proves the new certificate obtains AWS credentials.
-  resolve_rings "$thing"
-  check_fresh_uploads "$thing" "$since" "$SERVICE_RING" || fails=1
   [ "$fails" = 0 ] || die "rotation not verified. Before finalize you can roll back: ops/rotate.sh rollback $thing"
   if [ "$st" = issued ]; then set_state "$dir" verified
   else log "post-finalize check passed: $thing works without its previous certificate"; fi

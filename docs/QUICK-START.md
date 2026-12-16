@@ -87,7 +87,7 @@ workstation/setup-org.sh --alert-email <address>       # Step 3.4  management ac
 workstation/4_create_s3-buckets-n-policy.sh              # Step 3.5  data and artifact buckets
 workstation/5_create-token-exchange-role-n-alias.sh      # Step 3.6  device role and role alias
 workstation/6_create_iot-core-device-policy.sh           # Step 3.7  IoTFleetCoreDevicePolicy
-workstation/7_create_iot-deployment-groups.sh            # Step 3.8  Base-Canary/Prod, APRS-Canary/Prod (one pair per service)
+workstation/7_create_iot-deployment-groups.sh            # Step 3.8  Base-Canary/Prod
 workstation/9_create_access-controls.sh --alert-email <address>   # Step 3.10 fleet account: session and root alerts
 ```
 
@@ -139,7 +139,7 @@ Edit it and replace every placeholder:
 
 | Setting | Value |
 |---|---|
-| `AWS_REGION`, `ACCOUNT_ID`, `DATA_BUCKET`, `ART_BUCKET`, `TES_ROLE`, `TES_ALIAS`, `DEVICE_POLICY` | copy these values from `workstation/env.sh` on the workstation (not the whole file) |
+| `AWS_REGION`, `ACCOUNT_ID`, `ART_BUCKET`, `TES_ROLE`, `TES_ALIAS`, `DEVICE_POLICY` | copy these values from `workstation/env.sh` on the workstation (not the whole file) |
 | `STATION_HOST` | the management station's own name (or IP); devices do not use it |
 | `STATION_EDGE_IP` | the management station's own IP address on the edge device network; devices reach the station only by this IP |
 | `EDGE_NETWORKS` | the edge device networks as comma-separated CIDRs; never `0.0.0.0/0` |
@@ -246,6 +246,6 @@ Then update the management station's clone and re-run `install.sh` ([DEVICE-MANA
 The management station is ready and you have a Pi and a NUC image. Next:
 
 1. Write the image to each device, then create and write its enrollment token, boot it and approve it: [DEVICE-SETUP.md, Prepare and enroll each device](DEVICE-SETUP.md#prepare-and-enroll-each-device).
-2. Publish and deploy your first release: [APP-MANAGEMENT.md](APP-MANAGEMENT.md#your-first-releases).
+2. Publish and deploy your first release: [RELEASE-MANAGEMENT.md](RELEASE-MANAGEMENT.md#your-first-release).
 
 If a step fails, see [TROUBLESHOOTING.md](TROUBLESHOOTING.md).

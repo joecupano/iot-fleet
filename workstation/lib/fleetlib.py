@@ -9,7 +9,7 @@ Identical copies: mgt-station/lib/fleetlib.py and workstation/lib/fleetlib.py
 
 Service registry (mgt-station/services/<svc>/service.conf; --services DIR or
 $FLEET_SERVICES_DIR):
-  services                       one line per service: dir, name, data prefix, description
+  services                       one line per service: dir, name, description
   service-info SVC               KEY=VALUE facts of one service (folder or name)
   ring-info RING                 the service and stage a ring belongs to
   rings                          every ring, Base first
@@ -21,14 +21,14 @@ Subcommands
   render-deployment --manifest M --ring R [--out O]
                                  render a Greengrass deployment from the service's
                                  deployment.template.json, the manifest and the
-                                 environment (AWS_REGION ACCOUNT_ID DATA_BUCKET FLEET_ACTOR)
+                                 environment (AWS_REGION ACCOUNT_ID FLEET_ACTOR)
   check-recipe --dir D --component C --version V
                                  check recipe name/version/artifact URIs, print
                                  the artifact file names
   render-recipe --dir D --bucket B [--out O]
                                  substitute the artifact bucket into a recipe
   render-policy KIND [--out O]
-                                 KIND: thing | tes | tes-trust | data-bucket | art-bucket |
+                                 KIND: thing | tes | tes-trust | art-bucket |
                                  station[-trust-*] | access-readonly | access-breakglass |
                                  trail-bucket --bucket B --trail T [--org-id O] | alert-topic --topic ARN |
                                  fleet-scp
@@ -65,13 +65,12 @@ SERVICE_DIR = re.compile(r"^[a-z][a-z0-9]{1,15}$")
 SERVICE_NAME = re.compile(r"^[A-Z][A-Za-z0-9]{1,15}$")
 RING = re.compile(r"^([A-Z][A-Za-z0-9]{1,15})-(Canary|Prod)$")
 COMPONENT = re.compile(r"^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)+$")
-DATA_PREFIX = re.compile(r"^[a-z][a-z0-9-]{1,31}$")
 CONFIG_VAR = re.compile(r"^[A-Z][A-Z0-9_]{0,31}$")
-SERVICE_KEYS = {"SERVICE", "DESCRIPTION", "COMPONENT_PREFIX", "COMPONENTS", "DATA_PREFIX"}
+SERVICE_KEYS = {"SERVICE", "DESCRIPTION", "COMPONENT_PREFIX", "COMPONENTS"}
 DESCRIPTION = re.compile(r"^[A-Za-z0-9 ,.()/+:'-]{1,120}$")
 
 # Environment values the deployment renderer consumes, with their validators.
-RENDER_ENV = {"AWS_REGION": REGION, "ACCOUNT_ID": ACCOUNT, "DATA_BUCKET": BUCKET, "FLEET_ACTOR": ACTOR}
+RENDER_ENV = {"AWS_REGION": REGION, "ACCOUNT_ID": ACCOUNT, "FLEET_ACTOR": ACTOR}
 
 # Actions that AWS does not let us scope to a resource ARN. Every other Allow
 # must name specific resources.
@@ -151,7 +150,7 @@ def load_service(root, name):
     for c in comps:
         if not COMPONENT.match(c):
             raise Invalid(f"{path}: malformed component name {c!r}")
-    prefix, data = v.get("COMPONENT_PREFIX", ""), v.get("DATA_PREFIX", "")
+    prefix = v.get("COMPONENT_PREFIX", "")
     config = {}
     for k, rx in v.items():
         if not k.startswith("CONFIG_"):
@@ -167,8 +166,6 @@ def load_service(root, name):
             raise Invalid(f"{path}: {k} is not a valid regex: {e}")
     custom = []
     if name == BASE:
-        if data:
-            raise Invalid(f"{path}: the Base service takes no DATA_PREFIX")
         if prefix not in ("", BASE_PREFIX):
             raise Invalid(f"{path}: the Base service's COMPONENT_PREFIX is {BASE_PREFIX}, not {prefix!r}")
         for c in comps:
@@ -188,8 +185,6 @@ def load_service(root, name):
             if not os.path.isfile(os.path.join(root, name, "components", c, "recipe.yaml")):
                 raise Invalid(f"{path}: component {c} has no components/{c}/recipe.yaml")
         custom = comps
-        if data and not DATA_PREFIX.match(data):
-            raise Invalid(f"{path}: malformed DATA_PREFIX {data!r}")
     # Service components never run as root: what they need from the host is the
     # baseline (edge/host-prep.sh). Only Base platform components (HostUpdate,
     # which applies that baseline) may.
@@ -201,7 +196,7 @@ def load_service(root, name):
     if not os.path.isfile(os.path.join(root, name, "deployment.template.json")):
         raise Invalid(f"{root}/{name}: deployment.template.json is missing")
     return {"dir": name, "name": svc, "description": v["DESCRIPTION"], "prefix": prefix,
-            "components": comps, "custom": custom, "data_prefix": data, "config": config,
+            "components": comps, "custom": custom, "config": config,
             "path": os.path.join(root, name),
             "canary": f"{svc}-Canary", "prod": f"{svc}-Prod"}
 
@@ -212,17 +207,13 @@ def load_registry(root=None):
     if BASE not in names:
         raise Invalid(f"{root}: the {BASE}/ service (platform components) is missing")
     reg = {n: load_service(root, n) for n in names}
-    seen_prefix, seen_data, owner = {}, {}, {}
+    seen_prefix, owner = {}, {}
     for s in reg.values():
         if s["prefix"]:
             for other, p in seen_prefix.items():
                 if s["prefix"].startswith(p) or p.startswith(s["prefix"]):
                     raise Invalid(f"COMPONENT_PREFIX {s['prefix']} ({s['dir']}) overlaps {p} ({other})")
             seen_prefix[s["dir"]] = s["prefix"]
-        if s["data_prefix"]:
-            if s["data_prefix"] in seen_data:
-                raise Invalid(f"DATA_PREFIX {s['data_prefix']} is used by both {seen_data[s['data_prefix']]} and {s['dir']}")
-            seen_data[s["data_prefix"]] = s["dir"]
         for c in s["components"]:
             if c in owner:
                 raise Invalid(f"component {c} belongs to both {owner[c]} and {s['dir']}")
@@ -247,10 +238,6 @@ def resolve_ring(reg, ring):
     raise Invalid(f"invalid ring {ring!r}: expected <Service>-Canary or <Service>-Prod of a registered service ({rings})")
 
 
-def data_prefixes(reg):
-    return sorted(s["data_prefix"] for s in reg.values() if s["data_prefix"])
-
-
 def registry_cmd(fn):
     """Wrap a subcommand: load the registry, turn validation errors into exit 2."""
     def run(a):
@@ -263,13 +250,13 @@ def registry_cmd(fn):
 
 def cmd_services(a, reg):
     for s in sorted(reg.values(), key=lambda s: (s["dir"] != BASE, s["dir"])):
-        print(f"{s['dir']}\t{s['name']}\t{s['data_prefix'] or '-'}\t{s['description']}")
+        print(f"{s['dir']}\t{s['name']}\t{s['description']}")
 
 
 def cmd_service_info(a, reg):
     s = resolve_service(reg, a.service)
     print(f"SERVICE={s['name']}\nSERVICE_DIR={s['dir']}\nCOMPONENT_PREFIX={s['prefix']}\n"
-          f"DATA_PREFIX={s['data_prefix']}\nCANARY_RING={s['canary']}\nPROD_RING={s['prod']}")
+          f"CANARY_RING={s['canary']}\nPROD_RING={s['prod']}")
     for c in s["components"]:
         print(f"COMPONENT={c}")
     for c in s["custom"]:
@@ -508,13 +495,6 @@ def ring_arns(iot):
     return [f"{iot}:thinggroup/*-Canary", f"{iot}:thinggroup/*-Prod"]
 
 
-def registry_data_prefixes():
-    try:
-        return data_prefixes(load_registry())
-    except (Invalid, OSError) as e:
-        fail(str(e))
-
-
 # AWS IoT rejects policy documents over 2048 characters (whitespace excluded; a hard
 # limit that CreatePolicy enforces). Sids are therefore short and statements merged;
 # cmd_render_policy enforces the limit so tests catch an overrun before AWS does.
@@ -574,10 +554,8 @@ def tes_trust():
 def tes_policy():
     r = env_req("AWS_REGION", REGION)
     acct = env_req("ACCOUNT_ID", ACCOUNT)
-    data = env_req("DATA_BUCKET", BUCKET)
     art = env_req("ART_BUCKET", BUCKET)
     thing = "${credentials-iot:ThingName}"
-    prefixes = registry_data_prefixes()
     lg = f"arn:aws:logs:{r}:{acct}:log-group:/aws/greengrass/*"
     return {"Version": "2012-10-17", "Statement": [
         {"Sid": "ReadFleetArtifacts", "Effect": "Allow", "Action": "s3:GetObject",
@@ -588,14 +566,6 @@ def tes_policy():
          "Action": ["s3:PutObject", "s3:PutObjectAcl", "s3:PutObjectTagging", "s3:DeleteObject",
                     "s3:DeleteObjectVersion", "s3:AbortMultipartUpload"],
          "Resource": f"arn:aws:s3:::{art}/*"},
-        # One resource per service DATA_PREFIX, never "*/thing=...": a wildcard in
-        # front would let a device write under another device's prefix
-        # (<prefix>/thing=<other>/x/thing=<self>/...).
-        *([{"Sid": "UploadOwnThingPrefix", "Effect": "Allow",
-            "Action": ["s3:PutObject", "s3:AbortMultipartUpload"],
-            "Resource": [f"arn:aws:s3:::{data}/{p}/thing={thing}/*" for p in prefixes],
-            "Condition": {"Null": {"credentials-iot:ThingName": "false"},
-                          "StringLike": {"credentials-iot:ThingName": "edge-*"}}}] if prefixes else []),
         {"Sid": "GreengrassLogGroups", "Effect": "Allow",
          "Action": ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:DescribeLogStreams"],
          "Resource": lg},
@@ -612,8 +582,6 @@ def station_policy():
     tunnels to fleet things only. No IAM, no policy authoring."""
     r = env_req("AWS_REGION", REGION)
     acct = env_req("ACCOUNT_ID", ACCOUNT)
-    data = env_req("DATA_BUCKET", BUCKET)
-    prefixes = registry_data_prefixes()
     art = env_req("ART_BUCKET", BUCKET)
     pol = env_req("DEVICE_POLICY", IAM_NAME)
     iot = f"arn:aws:iot:{r}:{acct}"
@@ -683,11 +651,6 @@ def station_policy():
         # No s3:prefix condition: HeadObject carries no prefix, so one would never match.
         {"Sid": "ListArtifacts", "Effect": "Allow", "Action": "s3:ListBucket",
          "Resource": f"arn:aws:s3:::{art}"},
-        *([{"Sid": "ReadServiceData", "Effect": "Allow", "Action": "s3:GetObject",
-            "Resource": [f"arn:aws:s3:::{data}/{p}/*" for p in prefixes]},
-           {"Sid": "ListServiceData", "Effect": "Allow", "Action": "s3:ListBucket",
-            "Resource": f"arn:aws:s3:::{data}",
-            "Condition": {"StringLike": {"s3:prefix": [f"{p}/*" for p in prefixes]}}}] if prefixes else []),
         {"Sid": "ReadFleetLogs", "Effect": "Allow", "Action": ["logs:FilterLogEvents", "logs:StartLiveTail",
          "logs:DescribeLogStreams"], "Resource": f"arn:aws:logs:{r}:{acct}:log-group:/aws/greengrass/*"},
     ]}
@@ -709,10 +672,6 @@ def deny_insecure(bucket):
     return {"Sid": "DenyInsecureTransport", "Effect": "Deny", "Principal": "*", "Action": "s3:*",
             "Resource": [f"arn:aws:s3:::{bucket}", f"arn:aws:s3:::{bucket}/*"],
             "Condition": {"Bool": {"aws:SecureTransport": "false"}}}
-
-
-def data_bucket_policy():
-    return {"Version": "2012-10-17", "Statement": [deny_insecure(env_req("DATA_BUCKET", BUCKET))]}
 
 
 def art_bucket_policy():
@@ -739,8 +698,6 @@ STATION_PROFILE = "IoTFleetStationProfile"
 def access_readonly_policy():
     r = env_req("AWS_REGION", REGION)
     acct = env_req("ACCOUNT_ID", ACCOUNT)
-    data = env_req("DATA_BUCKET", BUCKET)
-    prefixes = registry_data_prefixes()
     pol = env_req("DEVICE_POLICY", IAM_NAME)
     iot = f"arn:aws:iot:{r}:{acct}"
     gg = f"arn:aws:greengrass:{r}:{acct}"
@@ -779,10 +736,6 @@ def access_readonly_policy():
          "Action": ["logs:DescribeLogStreams", "logs:GetLogEvents", "logs:FilterLogEvents",
                     "logs:StartLiveTail", "logs:StartQuery"],
          "Resource": fleet_logs},
-        *([{"Sid": "ReadServiceData", "Effect": "Allow", "Action": "s3:GetObject",
-            "Resource": [f"arn:aws:s3:::{data}/{p}/*" for p in prefixes]}] if prefixes else []),
-        {"Sid": "ListData", "Effect": "Allow", "Action": ["s3:ListBucket", "s3:GetBucketLocation"],
-         "Resource": f"arn:aws:s3:::{data}"},
         {"Sid": "ListWithoutResourceScope", "Effect": "Allow",
          "Action": sorted(ACCESS_READONLY_WILDCARD_OK), "Resource": "*"},
     ]}
@@ -947,7 +900,7 @@ def cmd_render_policy(a):
     kinds = {"thing": thing_policy, "tes": tes_policy, "tes-trust": tes_trust, "station": station_policy,
              "station-trust-ec2": lambda: station_trust("ec2"),
              "station-trust-rolesanywhere": lambda: station_trust("rolesanywhere", a.trust_anchor_arn or ""),
-             "data-bucket": data_bucket_policy, "art-bucket": art_bucket_policy,
+             "art-bucket": art_bucket_policy,
              "access-readonly": access_readonly_policy, "access-breakglass": access_breakglass_policy,
              "alert-topic": lambda: alert_topic_policy(a.topic), "fleet-scp": fleet_scp,
              "trail-bucket": lambda: trail_bucket_policy(a.bucket or fail("trail-bucket needs --bucket"),
@@ -979,7 +932,7 @@ ACCESS_READONLY_WILDCARD_OK = {
     "iot:ListThings", "iot:ListThingGroups", "iot:ListCertificates", "iot:ListTunnels", "iot:ListPolicies",
     "greengrass:ListCoreDevices", "greengrass:ListDeployments", "greengrass:ListComponents",
     "logs:GetQueryResults", "logs:StopQuery", "logs:DescribeQueries",
-    "s3:ListAllMyBuckets", "cloudtrail:LookupEvents",
+    "cloudtrail:LookupEvents",
 }
 ACCESS_BREAKGLASS_WILDCARD_OK = {
     "iot:ListThings", "iot:ListCertificates", "iot:ListTunnels", "greengrass:ListDeployments",
@@ -1049,7 +1002,7 @@ def main():
     s = sub.add_parser("render-recipe"); s.add_argument("--dir", required=True)
     s.add_argument("--bucket", required=True); s.add_argument("--out"); s.set_defaults(fn=cmd_render_recipe)
     s = sub.add_parser("render-policy")
-    s.add_argument("kind", choices=["thing", "tes", "tes-trust", "data-bucket", "art-bucket", "station",
+    s.add_argument("kind", choices=["thing", "tes", "tes-trust", "art-bucket", "station",
                                     "station-trust-ec2", "station-trust-rolesanywhere",
                                     "access-readonly", "access-breakglass", "trail-bucket", "alert-topic",
                                     "fleet-scp"])

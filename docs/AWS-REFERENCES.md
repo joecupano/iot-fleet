@@ -127,7 +127,7 @@ Used by Step 3.7 (`IoTFleetCoreDevicePolicy`). The policy is bound to each devic
 
 ### 1.6 Device access to AWS services: token exchange role and role alias
 
-Used by Step 3.6. A device presents its X.509 certificate to the IoT credentials provider and receives short-lived credentials. This is how it uploads to S3 under its own prefix.
+Used by Step 3.6. A device presents its X.509 certificate to the IoT credentials provider and receives short-lived credentials. This is how it downloads component artifacts and writes its own Greengrass logs.
 
 - [Authorizing direct calls to AWS services using the IoT credentials provider](https://docs.aws.amazon.com/iot/latest/developerguide/authorizing-direct-aws.html)
 - [Role alias (`CreateRoleAlias`)](https://docs.aws.amazon.com/iot/latest/developerguide/authorizing-direct-aws.html#create-role-alias)
@@ -200,15 +200,14 @@ Used by enrollment and `iotctl tunnel`. Tunnels replace inbound SSH on the devic
 
 - [Ubuntu snapshot service](https://snapshot.ubuntu.com/) (not AWS, and used only by the workstation: `workstation/hostupdate.sh` builds change sets from a snapshot; devices never contact it; see [Ubuntu's announcement](https://ubuntu.com/blog/ubuntu-snapshots-on-azure-ensuring-predictability-and-consistency-in-cloud-deployments))
 
-## 4. Amazon S3 (Steps 3.5 and 3.6, release artifacts, data uploads)
+## 4. Amazon S3 (Steps 3.5 and 3.6, release artifacts)
 
-The buckets block public access, use encryption, versioning and HTTPS-only policies, and deny device writes to the artifact bucket.
+The artifact bucket blocks public access, uses encryption, versioning and an HTTPS-only policy, and denies device writes.
 
 - [Security best practices for Amazon S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/security-best-practices.html)
 - [Blocking public access](https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-control-block-public-access.html)
 - [Default encryption (SSE-S3)](https://docs.aws.amazon.com/AmazonS3/latest/userguide/default-bucket-encryption.html)
 - [Versioning](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Versioning.html)
-- [Lifecycle configuration](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lifecycle-mgmt.html)
 - [Bucket policies and requiring HTTPS (`aws:SecureTransport`)](https://docs.aws.amazon.com/AmazonS3/latest/userguide/example-bucket-policies.html#example-bucket-policies-HTTP-HTTPS)
 - [Bucket policy examples](https://docs.aws.amazon.com/AmazonS3/latest/userguide/example-bucket-policies.html)
 - [Policy resources and actions for S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/security_iam_service-with-iam.html)

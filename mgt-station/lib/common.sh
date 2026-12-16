@@ -26,8 +26,7 @@ if [ -z "${FLEET_SERVICES_DIR:-}" ]; then
   else FLEET_SERVICES_DIR="$(cd "$FLEET_ROOT/.." && pwd)/mgt-station/services"; fi
 fi
 export FLEET_SERVICES_DIR
-# Every device is in exactly one base ring (platform components) and exactly
-# one service ring: a device runs one service.
+# Every device is in exactly one base ring (platform components).
 BASE_CANARY_RING=Base-Canary
 BASE_PROD_RING=Base-Prod
 # Edge device OS targets ("os:version_id:arch") accepted at enrollment and for
@@ -101,7 +100,7 @@ fleet_rings()  { fleetpy rings; }
 ring_stage()   { printf '%s' "${1##*-}"; }                                   # Canary | Prod
 ring_service() { fleetpy ring-info "$1" | sed -n 's/^SERVICE_DIR=//p'; }      # service folder
 is_base_ring() { [ "${1:-}" = "$BASE_CANARY_RING" ] || [ "${1:-}" = "$BASE_PROD_RING" ]; }
-# need_service <folder or name>: prints the service folder (aprs, base, ...)
+# need_service <folder or name>: prints the service folder (base)
 need_service() {
   local d; d="$(fleetpy service-info "${1:-}" 2>/dev/null | sed -n 's/^SERVICE_DIR=//p')"
   [ -n "$d" ] || die "unknown service '${1:-}' (registered: $(fleetpy services | cut -f2 | tr '\n' ' '))"

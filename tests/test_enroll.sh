@@ -4,7 +4,7 @@
 source "$(dirname "$0")/lib.sh"
 E="$REPO/mgt-station/ops/enroll.sh"
 THING=edge-rpi-0000abcd
-RINGS=(--base Base-Canary --service APRS-Canary); CSV=Base-Canary,APRS-Canary
+RINGS=(--base Base-Canary); CSV=Base-Canary
 PI_OS='{"id": "ubuntu", "version_id": "24.04", "arch": "aarch64", "platform": "rpi4"}'
 ARN="arn:aws:iot:us-east-1:111122223333:cert/$(printf 'a%.0s' {1..64})"
 
@@ -40,7 +40,7 @@ approve_rules() {  # approve_rules [extra rules prepended]
  {"match": ["describe-thing", "attributes.arch"], "stdout": "aarch64"},
  {"match": ["describe-thing", "attributes.csrsha256"], "stdout": "$(sha256sum "$T/id/device.csr" | cut -d' ' -f1)"},
  {"match": ["create-thing"], "set": ["thing"], "stdout": ""},
- {"match": ["list-thing-groups-for-thing"], "when": ["group"], "stdout": "Base-Canary\\tAPRS-Canary"},
+ {"match": ["list-thing-groups-for-thing"], "when": ["group"], "stdout": "Base-Canary"},
  {"match": ["list-thing-groups-for-thing"], "stdout": ""},
  {"match": ["add-thing-to-thing-group"], "set": ["group"], "stdout": ""},
  {"match": ["create-certificate-from-csr"], "set": ["cert"], "stdout": "$ARN"},
@@ -86,7 +86,7 @@ test_approved_request_issues_certificate_and_releases_it() {
   assert_eq "$(entry_status "$THING")" approved                 # the Pi can now fetch it
   ! grep -rq "PRIVATE KEY" "$FLEET_STATE_DIR" || fail "private key material on the station"
   run_ok "$E" verify "$THING"
-  assert_contains "$OUT" "SUCCESS: $THING enrolled into APRS-Canary,Base-Canary (verified by tester)"
+  assert_contains "$OUT" "SUCCESS: $THING enrolled into Base-Canary (verified by tester)"
 }
 
 test_verify_does_not_record_success_when_unhealthy() {
@@ -131,11 +131,9 @@ EOF
 
 test_invalid_or_unauthorized_ring_is_refused() {
   queue_request "$THING"
-  run_fail "$E" approve "$THING" --base Base-Canary --service APRS-Ring2 --confirm x
+  run_fail "$E" approve "$THING" --base Base-Ring2 --confirm x
   assert_contains "$OUT" "invalid ring"
-  run_fail "$E" approve "$THING" --base Base-Prod --service APRS-Canary --confirm "$THING:Base-Prod,APRS-Canary"
-  assert_contains "$OUT" "not authorized without --approve-production"
-  run_fail "$E" approve "$THING" --base Base-Canary --service APRS-Prod --confirm x
+  run_fail "$E" approve "$THING" --base Base-Prod --confirm "$THING:Base-Prod"
   assert_contains "$OUT" "not authorized without --approve-production"
   run_fail "$E" approve 'edge-rpi-XYZ;id' --base Base-Canary --confirm x
   assert_no_aws
@@ -186,16 +184,12 @@ test_conflicting_pinned_host_key_is_refused() {
 
 test_ring_set_rules_are_enforced_before_aws() {
   queue_request "$THING"
-  run_fail "$E" approve "$THING" --service APRS-Canary --confirm x
+  run_fail "$E" approve "$THING" --confirm x
   assert_contains "$OUT" "--base Base-Canary|Base-Prod is required"
-  run_fail "$E" approve "$THING" --base APRS-Canary --confirm x
-  assert_contains "$OUT" "--base must be Base-Canary or Base-Prod"
-  run_fail "$E" approve "$THING" --base Base-Canary --service Base-Prod --confirm x
-  assert_contains "$OUT" "is a base ring"
-  run_fail "$E" approve "$THING" --base Base-Canary --service APRS-Canary --service APRS-Prod --approve-production --confirm x
-  assert_contains "$OUT" "only one --service is allowed"
-  run_fail "$E" approve "$THING" --base Base-Canary --confirm x
-  assert_contains "$OUT" "--service <Svc-Canary|Svc-Prod> is required"
+  run_fail "$E" approve "$THING" --base Example-Canary --confirm x
+  assert_contains "$OUT" "invalid ring"
+  run_fail "$E" approve "$THING" --base Base-Canary --service Example-Canary --confirm x
+  assert_contains "$OUT" "unknown option --service"
   assert_no_aws
 }
 

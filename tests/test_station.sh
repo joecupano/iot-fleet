@@ -61,7 +61,7 @@ test_rendered_gateway_only_serves_the_edge_devices() {
   # nothing but AWS resolves or passes: no Ubuntu names, S3 only the fleet's buckets
   ! grep -qi 'ubuntu' "$d" "$n" || fail "an Ubuntu name is reachable"
   assert_eq "$(grep -c '^address=' "$d")" 1
-  grep -qF '~^iot\-fleet\-data\-111122223333\.s3\.amazonaws\.com$ $ssl_preread_server_name;' "$n"
+  grep -qF '~^iot\-fleet\-artifacts\-111122223333\.s3\.amazonaws\.com$ $ssl_preread_server_name;' "$n"
   ! grep -qF '[a-z0-9.-]+\.s3' "$n" || fail "wildcard S3 bucket pattern"
   ! grep -q '3142' "$n" || fail "apt cache still published"
   local m; m="$(sf /etc/mosquitto/conf.d/iot-fleet.conf)"
@@ -84,12 +84,12 @@ import re, sys
 conf = open(sys.argv[1]).read()
 pats = [re.compile(p) for p in re.findall(r"^\s*~(\S+) \$ssl_preread_server_name;$", conf, re.M)]
 ok = lambda h: any(p.match(h) for p in pats)
-for h in ("iot-fleet-data-111122223333.s3.amazonaws.com", "iot-fleet-data-111122223333.s3.us-east-1.amazonaws.com",
+for h in ("iot-fleet-artifacts-111122223333.s3.amazonaws.com", "iot-fleet-artifacts-111122223333.s3.us-east-1.amazonaws.com",
           "iot-fleet-artifacts-111122223333.s3-us-east-1.amazonaws.com", "aws-gg-artifacts-example.s3.us-east-1.amazonaws.com",
           "second.bucket.s3.amazonaws.com", "abc123-ats.iot.us-east-1.amazonaws.com", "logs.us-east-1.amazonaws.com"):
     assert ok(h), h
 for h in ("s3.us-east-1.amazonaws.com", "s3.amazonaws.com", "evil-bucket.s3.amazonaws.com",
-          "iot-fleet-data-111122223333.s3.amazonaws.com.evil.example", "x.iot-fleet-data-111122223333.s3.amazonaws.com",
+          "iot-fleet-artifacts-111122223333.s3.amazonaws.com.evil.example", "x.iot-fleet-artifacts-111122223333.s3.amazonaws.com", "iot-fleet-data-111122223333.s3.amazonaws.com",
           "snapshot.ubuntu.com", "archive.ubuntu.com", "secondxbucket.s3.amazonaws.com"):
     assert not ok(h), h
 assert "$iot_fleet_upstream" in conf.split("log_format", 1)[1].split("\n", 1)[0], "SNI log lacks the upstream"
@@ -209,9 +209,9 @@ test_iotctl_audits_each_command_with_the_person() {
 test_iotctl_passes_actor_into_aws_records() {
   iotctl_env
   mkdir -p "$T/istate/releases"
-  FLEET_STATE_DIR="$T/istate" write_manifest r1 1.1.0 1.1.0 N0CALL-10
-  SUDO_USER=alice run_ok "$ICTL" release render APRS-Canary r1
-  grep -q '"actor": "alice"' "$T/istate/build/deploy-APRS-Canary-r1.json"
+  FLEET_STATE_DIR="$T/istate" write_base_manifest r1 2.0.1
+  SUDO_USER=alice run_ok "$ICTL" release render Base-Canary r1
+  grep -q '"actor": "alice"' "$T/istate/build/deploy-Base-Canary-r1.json"
 }
 
 test_iotctl_refuses_stored_aws_keys() {

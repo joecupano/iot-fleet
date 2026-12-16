@@ -115,9 +115,7 @@ test_apply_builds_single_account_station_only_baseline() {
   # hardware for components: USB via plugdev, no Bluetooth networking, service data dir
   grep -q 'GROUP="plugdev"' "$(f /etc/udev/rules.d/60-iot-fleet-usb.rules)"
   grep -qx 'blacklist bnep' "$(f /etc/modprobe.d/iot-fleet.conf)"
-  grep -qx 'blacklist dvb_usb_rtl28xxu' "$(f /etc/modprobe.d/iot-fleet.conf)"
   assert_eq "$(stat -c %a "$(f /var/lib/iot-services)")" 750
-  assert_no_file "$(f /var/lib/aprs)"
   assert_eq "$(cat "$(f /etc/iot-fleet/platform)")" rpi
   # station identity, pinned Greengrass nucleus lite, first boot pending
   cmp -s "$(f /etc/iot-fleet/station-ca.pem)" "$T/in/station-ca.pem"
@@ -327,7 +325,11 @@ test_component_recipes_never_run_as_root() {
     ! grep -vE '^[[:space:]]*#' "$r" | grep -qE 'apt-get|usermod|modprobe|udevadm' || fail "$r changes the host"
   done
   local svc="$T/svc"; cp -r "$REPO/mgt-station/services" "$svc"
-  sed -i 's/RequiresPrivilege: false/RequiresPrivilege: true/' "$svc/aprs/components/com.ne2z.aprs.Uploader/recipe.yaml"
+  # a non-Base fixture service whose component asks for root is refused
+  mkdir -p "$svc/example/components/com.ne2z.example.Tool"
+  printf 'SERVICE=Example\nDESCRIPTION=Example fixture service\nCOMPONENT_PREFIX=com.ne2z.example.\nCOMPONENTS=com.ne2z.example.Tool\n' > "$svc/example/service.conf"
+  printf 'ComponentName: com.ne2z.example.Tool\nComponentVersion: "1.0.0"\nRequiresPrivilege: true\n' > "$svc/example/components/com.ne2z.example.Tool/recipe.yaml"
+  cp "$svc/base/deployment.template.json" "$svc/example/deployment.template.json"
   run_fail python3 -I "$REPO/mgt-station/lib/fleetlib.py" services --services "$svc"
   assert_contains "$OUT" "only Base platform components may run as root"
 }

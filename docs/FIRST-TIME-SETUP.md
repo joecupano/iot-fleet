@@ -28,7 +28,7 @@ Related documents: [SECURITY-MODEL.md](SECURITY-MODEL.md) explains the keys, rol
 |---|---|---|---|
 | **Administrator workstation** | your own Ubuntu laptop, desktop or VM | the person setting up AWS and the management station | your personal AWS sign-in (short-lived), build tools, a clone of this repository |
 | **Management station** | a dedicated Ubuntu 24.04 server or VM (EC2 or on-premises) | administrators, through `iotctl` only | the fleet's secrets and its AWS role. No build tools, no personal AWS credentials |
-| **Raspberry Pi receivers** | the APRS receivers in the field | nobody logs in directly | each device's own private key, created on the device |
+| **Edge devices (Raspberry Pi, Intel NUC)** | the edge devices in the field | nobody logs in directly | each device's own private key, created on the device |
 
 ## Order at a glance
 
@@ -101,7 +101,7 @@ Every script the documentation invokes is committed executable (Git mode `100755
 | For | Install | Notes |
 |---|---|---|
 | Edge image build | `sudo apt install -y xz-utils qemu-utils qemu-user-static binfmt-support cloud-guest-utils e2fsprogs gpg ubuntu-keyring ubuntu-cloudimage-keyring` | `workstation/image/build-image.sh` loop-mounts images and chroots into them (needs `sudo`). `qemu-user-static` lets an `x86_64` workstation run the arm64 Pi image's chroot; `qemu-utils` converts the NUC cloud image; the keyrings verify Ubuntu's signed checksums |
-| Component artifacts | `sudo apt install -y binutils ubuntu-keyring` (apt, `dpkg-deb` and python3 are already there) | `workstation/components/build-artifact.sh` builds a service's self-contained per-architecture zips ([APP-MANAGEMENT.md](APP-MANAGEMENT.md#self-contained-artifacts)) |
+| Component artifacts | `sudo apt install -y binutils ubuntu-keyring` (apt, `dpkg-deb` and python3 are already there) | `workstation/components/build-artifact.sh` builds self-contained per-architecture component zips ([RELEASE-MANAGEMENT.md](RELEASE-MANAGEMENT.md#extending-the-registry)) |
 | Writing devices | Pi: [Raspberry Pi Imager](https://www.raspberrypi.com/software/) (`sudo snap install rpi-imager`) and an SD-card reader. NUC: a USB SSD enclosure or an Ubuntu live USB, and a USB stick for tokens | See [DEVICE-SETUP.md](DEVICE-SETUP.md#3-write-the-image-workstation-or-the-nuc) |
 
 **WSL2 note:** WSL2 works for the AWS setup. Image builds need loop devices and binfmt, which a default WSL2 kernel may not offer; a native Ubuntu workstation or VM is the safer choice. WSL2 cannot see SD-card readers by default, so run Raspberry Pi Imager on Windows instead.
@@ -212,14 +212,14 @@ The list now shows both `AdministratorAccess` (4 hours) and `IoTFleetOrgAdminist
 
 > **Where:** AWS console · **Account:** management account · **Needs:** Steps 2.5 to 2.7 · **Done when:** each assignment appears under AWS accounts
 
-In the IAM Identity Center console, choose **Multi-account permissions → AWS accounts** in the left menu. The page shows the Organization as a tree. An account that sits inside an organizational unit (for example `iot-fleet` inside `APRS-OU`) is hidden until you expand **Root** and then the unit. Make both assignments below. For each: tick the account, choose **Assign users or groups**, open the **Groups** tab and tick the group, choose **Next**, tick the permission set, choose **Next**, then **Submit**.
+In the IAM Identity Center console, choose **Multi-account permissions → AWS accounts** in the left menu. The page shows the Organization as a tree. An account that sits inside an organizational unit (for example `iot-fleet` inside an organizational unit) is hidden until you expand **Root** and then the unit. Make both assignments below. For each: tick the account, choose **Assign users or groups**, open the **Groups** tab and tick the group, choose **Next**, tick the permission set, choose **Next**, then **Submit**.
 
 | Tick this account | Group | Permission set |
 |---|---|---|
 | the **fleet account** (`iot-fleet`) | `IoTFleetAdmins` | `AdministratorAccess` |
 | the **management account** | `IoTFleetOrgAdmins` | `IoTFleetOrgAdministrator` |
 
-The **management account** is the account you signed in to as root to create the Organization (Step 2.2). It has its own account name, not "management account". In the tree it sits directly under **Root**, beside `APRS-OU`, not inside it. The Organizations console (**AWS accounts**) marks it **Management account**, and its account ID is the one shown at the top right of the console when you are signed in to it.
+The **management account** is the account you signed in to as root to create the Organization (Step 2.2). It has its own account name, not "management account". In the tree it sits directly under **Root**, beside any organizational unit, not inside it. The Organizations console (**AWS accounts**) marks it **Management account**, and its account ID is the one shown at the top right of the console when you are signed in to it.
 
 **If the Groups tab is empty,** Identity Center has no groups in this region yet. Check the region selector matches Step 2.3, and that you created the groups under **IAM Identity Center**, not **IAM**. Otherwise go back and finish Steps 2.5 and 2.6 first.
 
@@ -343,7 +343,7 @@ Run it now, after Step 3.3 and before Step 3.5. It needs both profiles signed in
 
   | Permission set | Group | Session | Allows |
   |---|---|---|---|
-  | `IoTFleetReadOnly` | `IoTFleetOperators` | 8 hours | viewing fleet things, rings, certificates, deployments, core devices, the `/aws/greengrass/*` logs, every service's data (its data prefix in the data bucket) and CloudTrail event history |
+  | `IoTFleetReadOnly` | `IoTFleetOperators` | 8 hours | viewing fleet things, rings, certificates, deployments, core devices, the `/aws/greengrass/*` logs and CloudTrail event history |
   | `IoTFleetBreakGlass` | `IoTFleetBreakGlass` | 1 hour | setting certificates INACTIVE or REVOKED, cancelling deployments, closing tunnels, disabling the station's Roles Anywhere trust anchor or detaching its EC2 instance profile |
 
   Neither can deploy, publish components, issue certificates, open tunnels, or change IAM or policies. One limit: IAM can't restrict `iot:UpdateCertificate` to INACTIVE or REVOKED, so break-glass could also reactivate an INACTIVE certificate. Every break-glass session sends an alert. The policies are generated from `workstation/env.sh` into `workstation/build/policies/access-readonly.json` and `access-breakglass.json`. You can read them offline with `workstation/lib/policy.sh render` (Step 3.11).
@@ -375,7 +375,7 @@ Run it now, after Step 3.3 and before Step 3.5. It needs both profiles signed in
 > **Where:** workstation · **Account:** fleet · **Needs:** Step 3.4 · **Done when:** `workstation/4_create_s3-buckets-n-policy.sh --verify` passes
 
 - **Run:** `workstation/4_create_s3-buckets-n-policy.sh`
-- **Does:** creates the two S3 buckets (or keeps them if they exist) and applies the same settings to both: all public access blocked, default encryption (SSE-S3, AES-256), versioning on, and a bucket policy that refuses non-HTTPS requests. The artifact bucket also denies writes from the device role. The data bucket gets a lifecycle rule for all service data: objects move to Glacier Instant Retrieval after 90 days and are kept, and overwritten versions expire after 30 days. It then reads every setting back and fails if any is missing.
+- **Does:** creates the artifact S3 bucket (or keeps it if it exists): all public access blocked, default encryption (SSE-S3, AES-256), versioning on, and a bucket policy that refuses non-HTTPS requests. The bucket also denies writes from the device role. It then reads every setting back and fails if any is missing.
 - **Asks:** nothing. `workstation/4_create_s3-buckets-n-policy.sh --verify` only checks the settings and changes nothing.
 - **Creates in AWS:** two S3 buckets, their bucket policies and lifecycle rule.
 
@@ -384,7 +384,7 @@ Run it now, after Step 3.3 and before Step 3.5. It needs both profiles signed in
 > **Where:** workstation · **Account:** fleet · **Needs:** Step 3.5 · **Done when:** the script ends without an error
 
 - **Run:** `workstation/5_create-token-exchange-role-n-alias.sh`
-- **Does:** creates the IAM role `GreengrassV2TokenExchangeRole`, which the devices use to obtain short-lived AWS credentials from their certificates. Its inline policy `IoTFleetTESScoped` is the complete list of what device software can do in AWS: read fleet component artifacts only, upload only under its own `<prefix>/thing=<thing>/` for each service `DATA_PREFIX` in `mgt-station/services/`, and write only its own Greengrass log streams. Re-run it after adding a service that uploads data. It then creates the IoT role alias `GreengrassV2TokenExchangeRoleAlias` (credentials last 1 hour), which is the name devices use to ask for that role.
+- **Does:** creates the IAM role `GreengrassV2TokenExchangeRole`, which the devices use to obtain short-lived AWS credentials from their certificates. Its inline policy `IoTFleetTESScoped` is the complete list of what device software can do in AWS: read fleet component artifacts only, and write only its own Greengrass log streams. Devices have no write access to S3. It then creates the IoT role alias `GreengrassV2TokenExchangeRoleAlias` (credentials last 1 hour), which is the name devices use to ask for that role.
 - **Asks:** nothing.
 - **Creates in AWS:** one IAM role with one inline policy, and one IoT role alias.
 
@@ -403,10 +403,9 @@ Run it now, after Step 3.3 and before Step 3.5. It needs both profiles signed in
 
 - **Run:** `workstation/7_create_iot-deployment-groups.sh`
 - **Does:** creates the IoT thing groups used as deployment rings, two for each service in the registry (`mgt-station/services/`).
-  - Base gets `Base-Canary` and `Base-Prod`; APRS gets `APRS-Canary` and `APRS-Prod`.
-  - Every device belongs to exactly one Base ring, plus exactly one service ring: a device runs one service.
+  - Base gets `Base-Canary` and `Base-Prod`.
+  - Every device belongs to exactly one Base ring.
   - Existing groups are left unchanged.
-  - Re-run it after adding a service ([APP-MANAGEMENT.md](APP-MANAGEMENT.md#adding-a-service)).
 - **Asks:** nothing.
 - **Creates in AWS:** empty thing groups, tagged `fleet=iot-fleet`.
 - **Next:** EC2 station, Step 3.9. **On-premises (Roles Anywhere) station, skip Step 3.9 and go to Step 3.10.**
@@ -505,7 +504,7 @@ Keep this file in the clone: it is the master copy. `install.sh` copies it to `/
 
 | Setting | Value | Where to get it |
 |---|---|---|
-| `AWS_REGION`, `ACCOUNT_ID`, `DATA_BUCKET`, `ART_BUCKET`, `TES_ROLE`, `TES_ALIAS`, `DEVICE_POLICY` | the same values as in `workstation/env.sh` | `workstation/env.sh` on the administrator's workstation (written by Step 3.3). Copy those lines; do not copy `workstation/env.sh` itself, which also holds your SSO profile |
+| `AWS_REGION`, `ACCOUNT_ID`, `ART_BUCKET`, `TES_ROLE`, `TES_ALIAS`, `DEVICE_POLICY` | the same values as in `workstation/env.sh` | `workstation/env.sh` on the administrator's workstation (written by Step 3.3). Copy those lines; do not copy `workstation/env.sh` itself, which also holds your SSO profile |
 | `STATION_HOST` | the management station's own name (or IP), used in its certificates and by administrators. Devices do not use it | your network |
 | `STATION_EDGE_IP` | the management station's own address on the edge device network. Devices reach the station only by this IP (it is built into the image); DNS, NTP, enrollment and the TLS pass-through listen here | your network (`ip addr` on the management station) |
 | `DEVICE_EXTRA_BUCKETS` (optional) | AWS-owned S3 buckets Greengrass downloads AWS-provided component artifacts from, comma-separated. Leave unset at first; the lab shows the names ([TESTING.md](TESTING.md)) | the SNI log after the first Base deployment |
@@ -622,7 +621,7 @@ Nothing in break-glass can deploy, issue or grant anything, and the service cont
 The management station is ready. In this order:
 
 1. **Build an image and enroll your first Pi** into `Base-Canary`: [DEVICE-SETUP.md](DEVICE-SETUP.md).
-2. **Publish and deploy your first releases** to the canary rings, Base first: [APP-MANAGEMENT.md](APP-MANAGEMENT.md#your-first-releases). A device enrolled before any deployment exists simply waits, and picks up its rings' deployments as soon as there are some, so either order works.
+2. **Publish and deploy your first releases** to the canary rings, Base first: [RELEASE-MANAGEMENT.md](RELEASE-MANAGEMENT.md#your-first-release). A device enrolled before any deployment exists simply waits, and picks up its rings' deployments as soon as there are some, so either order works.
 
 ## Reference: the workstation, and what passes between machines
 
@@ -637,7 +636,7 @@ The workstation is where you **prepare** things: you set up AWS, build device im
 | Roles Anywhere only: fetch the management station's public CA certificate and register it in AWS | once per management station | [Step 4.5](#step-45-roles-anywhere-handoff-on-premises-vm-only) |
 | Build edge images (Pi and NUC), start to finish: pin the Ubuntu base images and Greengrass, create a bundle per platform from the management station's public identity (`workstation/image.sh`), then build each image with `workstation/image/build-image.sh`. The management station takes no part | when the device baseline, a base image, Greengrass or the management station's key, CA or address changes | [DEVICE-SETUP.md](DEVICE-SETUP.md) |
 | Write each device's image (Pi card or NUC disk) and its one-time enrollment token (`workstation/write-token.sh`, `workstation/write-tokens.sh`) | for each new device | [DEVICE-SETUP.md](DEVICE-SETUP.md) |
-| Build a service's self-contained component artifacts (`workstation/components/build-artifact.sh`) | when a component's bundled programs change | [APP-MANAGEMENT.md](APP-MANAGEMENT.md#self-contained-artifacts) |
+| Build self-contained component artifacts (`workstation/components/build-artifact.sh`) | when a component's bundled programs change | [RELEASE-MANAGEMENT.md](RELEASE-MANAGEMENT.md#extending-the-registry) |
 | Edit and test this repository's code (`tests/run.sh`) before the management station picks it up | whenever you change code | [TESTING.md](TESTING.md) |
 
 **What the workstation never does:**

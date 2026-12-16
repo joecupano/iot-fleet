@@ -21,10 +21,10 @@ if [ "${1:-}" = rolesanywhere ] && [ -f "${2:-}" ]; then set -- "$1" "$(cd "$(di
 cd "$(dirname "$0")" || exit 1
 source lib/common.sh
 bootstrap_env
-require_vars AWS_REGION ACCOUNT_ID DATA_BUCKET ART_BUCKET DEVICE_POLICY
+require_vars AWS_REGION ACCOUNT_ID ART_BUCKET DEVICE_POLICY
 ROLE=IoTFleetStationRole
 mode="${1:-}"
-export AWS_REGION ACCOUNT_ID DATA_BUCKET ART_BUCKET DEVICE_POLICY
+export AWS_REGION ACCOUNT_ID ART_BUCKET DEVICE_POLICY
 mkdir -p build/policies
 fleetpy render-policy station --out build/policies/station.json
 

@@ -6,15 +6,15 @@
 #
 #   iotctl token create [--expires-days N] [--note TEXT]   (copy into workstation/write-token.sh)
 #   iotctl token list | revoke <id> | purge
-#   iotctl enroll queue | show <thing|token> | approve <thing|token> --base <ring> --service <ring>
+#   iotctl enroll queue | show <thing|token> | approve <thing|token> --base <ring>
 #                 reject <thing|token> --reason TEXT | verify <thing> | status <thing>
-#   iotctl rings show <thing> | add <thing> <ring> [--approve-production] [--switch-service]
+#   iotctl rings show <thing> | add <thing> <ring> [--approve-production]
 #   iotctl release services|prepare|publish-release|render|deploy|verify-canary|status|history|cancel ...
 #   iotctl device check|reboot|restart-greengrass|jobs|job|cancel ...   one-off actions (AWS IoT Jobs)
 #   iotctl rotate inventory|start|verify|finalize|rollback|revoke ...
 #   iotctl retire <thing> [--apply --confirm <thing>]
 #   iotctl tunnel ssh <thing> | list [<thing>] | close <tunnel-id>
-#   iotctl status <thing> | data <thing> | health <thing>
+#   iotctl status <thing> | health <thing>
 #   iotctl endpoints                 look up the IoT endpoints (after AWS bootstrap)
 #   iotctl policy render
 #   iotctl station certs | renew-certs [--force]   management station certificates
@@ -91,7 +91,7 @@ case "$cmd" in
   rotate)   run ops rotate "$@" ;;
   retire)   run ops retire "$@" ;;
   tunnel)   run ops tunnel "$@" ;;
-  status|data|health) run ops status "$cmd" "$@" ;;
+  status|health) run ops status "$cmd" "$@" ;;
   endpoints) run ops endpoints "$@" ;;
   policy)   run ops policy "$@" ;;
   station)

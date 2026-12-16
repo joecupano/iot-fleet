@@ -1,9 +1,8 @@
 #!/bin/bash
 #
-# Step 3.5: S3 buckets
-# DATA_BUCKET receives every service's uploads (<data prefix>/thing=<thing>/...). ART_BUCKET holds component artifacts.
-# Both are private (public access blocked), encrypted, versioned and HTTPS-only.
-# The artifact bucket also denies writes from the device (TES) role.
+# Step 3.5: S3 bucket
+# ART_BUCKET holds component artifacts. It is private (public access blocked),
+# encrypted, versioned and HTTPS-only, and denies writes from the device (TES) role.
 # Safe to re-run: existing buckets are kept, settings are re-applied, and the
 # result is verified. Use --verify to only check the settings.
 #
@@ -12,7 +11,7 @@ set -euo pipefail
 cd "$(dirname "$0")" || exit 1
 source lib/common.sh
 bootstrap_env
-require_vars AWS_REGION ACCOUNT_ID DATA_BUCKET ART_BUCKET TES_ROLE TES_ALIAS
+require_vars AWS_REGION ACCOUNT_ID ART_BUCKET TES_ROLE TES_ALIAS
 
 verify() {
   local B=$1 ok=1
@@ -29,7 +28,7 @@ verify() {
 
 if [ "${1:-}" != "--verify" ]; then
   lib/policy.sh render --out build/policies >/dev/null
-  for B in "$DATA_BUCKET" "$ART_BUCKET"; do
+  for B in "$ART_BUCKET"; do
     if aws s3api head-bucket --bucket "$B" 2>/dev/null; then
       log "$B exists"
     elif [ "$AWS_REGION" = "us-east-1" ]; then
@@ -44,15 +43,7 @@ if [ "${1:-}" != "--verify" ]; then
       --server-side-encryption-configuration '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"},"BucketKeyEnabled":true}]}'
     aws s3api put-bucket-versioning --bucket "$B" --versioning-configuration Status=Enabled
   done
-  aws s3api put-bucket-policy --bucket "$DATA_BUCKET" --policy file://build/policies/data-bucket.json
   aws s3api put-bucket-policy --bucket "$ART_BUCKET"  --policy file://build/policies/art-bucket.json
-  # Retention, for every service's data (the bucket holds nothing else): objects
-  # move to Glacier Instant Retrieval after 90 days and are kept; overwritten
-  # (noncurrent) versions expire after 30 days.
-  aws s3api put-bucket-lifecycle-configuration --bucket "$DATA_BUCKET" --lifecycle-configuration '{
-   "Rules":[{"ID":"tier-service-data","Status":"Enabled","Filter":{},
-    "Transitions":[{"Days":90,"StorageClass":"GLACIER_IR"}],
-    "NoncurrentVersionExpiration":{"NoncurrentDays":30}}]}'
 fi
 
-verify "$DATA_BUCKET" && verify "$ART_BUCKET" || die "bucket settings incomplete"
+verify "$ART_BUCKET" || die "bucket settings incomplete"

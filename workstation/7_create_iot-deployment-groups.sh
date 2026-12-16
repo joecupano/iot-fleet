@@ -4,8 +4,7 @@
 # (mgt-station/services/<svc>/service.conf). Every service has a small canary
 # ring <Service>-Canary and a production ring <Service>-Prod; new software goes
 # to the canary first. Every device is in exactly one Base ring (platform
-# components) and in exactly one service ring (one service per device). Re-run after adding
-# a service to create its rings; existing groups are left as they are.
+# components). Existing groups are left as they are.
 #
 # WORKSTATION
 set -euo pipefail
@@ -21,7 +20,7 @@ create_group() {
     --tags Key=fleet,Value=iot-fleet >/dev/null
   log "created $1"
 }
-while IFS=$'\t' read -r _dir name _data desc; do
+while IFS=$'\t' read -r _dir name desc; do
   create_group "$name-Canary" "Canary: $desc"
   create_group "$name-Prod" "Production: $desc"
 done < <(fleetpy services)

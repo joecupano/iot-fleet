@@ -102,8 +102,6 @@ user_exists() { grep -q "^$1:" "$(passwd_file)" 2>/dev/null; }
 # =================================================================== embedded files
 content_modprobe() {
   printf '%s\n' "# Managed by edge-host-prep" \
-    "# keep the DVB-T TV driver off RTL-SDR dongles (components open them through libusb)" \
-    "blacklist dvb_usb_rtl28xxu" "blacklist rtl2832" "blacklist rtl2830" \
     "# no networking over Bluetooth: the station is the only network peer" \
     "blacklist bnep" "install bnep /bin/false"
 }
@@ -1465,7 +1463,6 @@ cmd_apply() {
     sysrun systemctl enable iot-firstboot.service
     sysrun systemctl disable "$gg_svc" iot-jobs-agent.service   # start only after enrollment
   fi
-  runtime modprobe -r dvb_usb_rtl28xxu || true
   runtime udevadm control --reload-rules
   runtime udevadm trigger
   runtime netplan generate                 # takes effect at the next boot

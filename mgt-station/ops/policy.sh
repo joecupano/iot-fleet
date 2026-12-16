@@ -17,12 +17,12 @@ usage() { sed -n '2,4s/^# \{0,1\}//p' "$0"; exit 2; }
 
 cmd_render() {
   local out=""; [ "${1:-}" = "--out" ] && out="$2"
-  load_env; require_vars AWS_REGION ACCOUNT_ID DATA_BUCKET ART_BUCKET TES_ROLE TES_ALIAS
+  load_env; require_vars AWS_REGION ACCOUNT_ID ART_BUCKET TES_ROLE TES_ALIAS
   out="${out:-$FLEET_STATE_DIR/build/policies}"
   mkdir -p "$out"
-  export AWS_REGION ACCOUNT_ID DATA_BUCKET ART_BUCKET TES_ROLE TES_ALIAS
+  export AWS_REGION ACCOUNT_ID ART_BUCKET TES_ROLE TES_ALIAS
   local k
-  for k in thing tes tes-trust data-bucket art-bucket access-readonly access-breakglass fleet-scp; do
+  for k in thing tes tes-trust art-bucket access-readonly access-breakglass fleet-scp; do
     fleetpy render-policy "$k" --out "$out/$k.json"
   done
   log "Rendered and linted policies in $out"

@@ -1,6 +1,6 @@
 # Device management
 
-This document covers looking after the fleet once it is running: the edge devices, Raspberry devices and NUCs alike (shell access, host updates, device actions, certificates, retirement), and the management station itself (administrators, audit, updates, keys, certificates and recovery). Software releases to the devices are in [APP-MANAGEMENT.md](APP-MANAGEMENT.md).
+This document covers looking after the fleet once it is running: the edge devices, Raspberry devices and NUCs alike (shell access, host updates, device actions, certificates, retirement), and the management station itself (administrators, audit, updates, keys, certificates and recovery). Platform releases to the devices are in [RELEASE-MANAGEMENT.md](RELEASE-MANAGEMENT.md).
 
 Every command runs as `iotctl …` from your own account on the management station. You must be in the `iot-management` group. Each command is written to the audit log with your account name.
 
@@ -11,7 +11,7 @@ Every command runs as `iotctl …` from your own account on the management stati
 | **Enrollment tokens** | `iotctl token create [--expires-days N] [--note …]`, `token list`, `token revoke <id>`, `token purge` | The secret is printed once; the management station stores only hashes. Revoking deletes the broker login |
 | **Status** | `iotctl status <thing>`, `iotctl health <thing>`, `iotctl data <thing>` | Read-only |
 | **Shell on a device** | `iotctl tunnel ssh <thing> [--minutes N]`, `tunnel list [<thing>]`, `tunnel close <tunnel-id>` | Opens a session as `iot-admin`, the device's only account, checking the pinned host key. The management station key is used on your behalf, with no forwarding and no escape character. The tunnel closes on exit |
-| **Change a device's rings** | `iotctl rings show <thing>`, `rings add <thing> <ring> [--approve-production] [--switch-service]` | Asks you to type `<thing>:add:<ring>`, or `<thing>:switch:<ring>` when the device changes service. The new ring is added before the old one is left. Every device keeps exactly one Base ring and one service ring. Recorded in `enrollments/<thing>/rings.tsv` |
+| **Change a device's rings** | `iotctl rings show <thing>`, `rings add <thing> <ring> [--approve-production]` | Asks you to type `<thing>:add:<ring>`. The new ring is added before the old one is left. Every device keeps exactly one Base ring. Recorded in `enrollments/<thing>/rings.tsv` |
 | **Host updates** (packages, baseline, nucleus lite) | `workstation/hostupdate.sh build` (a package change set) → a Base release with the new HostUpdate version → deploy `Base-Canary` → `verify-canary` → `Base-Prod` | Carried by the `com.ne2z.platform.HostUpdate` component through Greengrass; devices never fetch packages themselves. `Base-Prod` needs a verified canary for every architecture × service it contains. Never reboots by itself |
 | **Device actions** | `iotctl device check\|reboot\|restart-greengrass <thing>`, `device reboot --ring <ring>`, `device jobs <thing>`, `device job <id>`, `device cancel <id>` | AWS IoT Jobs, run by the device's `iot-jobs-agent` from a fixed list of actions. `check` changes nothing. Others ask you to type `<thing>:<action>`; a production ring needs `--approve-production` |
 | **Rotate a certificate** | `iotctl rotate start <thing>` → `rotate verify` → `rotate finalize` → `rotate verify` | Runs over AWS IoT Jobs. The device makes the new key. If Greengrass doesn't reconnect, the device restores the previous pair itself. The old certificate stays ACTIVE until `finalize`, then INACTIVE (reversible); `rotate rollback` undoes. Use `rotate inventory` for expiry |
@@ -41,7 +41,7 @@ iotctl data   edge-rpi-1a2b3c4d                 # S3 objects and today's CSV
 iotctl tunnel ssh edge-rpi-1a2b3c4d             # opens a secure tunnel and an SSH session as iot-admin
 ```
 
-The device accepts SSH only from localhost, so the only way in is through an AWS IoT secure tunnel opened by the management station. The session checks the device's host key, pinned at enrollment. `iot-admin` has `sudo`. `edge/aprs_check.sh` holds checks you can run in the session on a device that runs APRS.
+The device accepts SSH only from localhost, so the only way in is through an AWS IoT secure tunnel opened by the management station. The session checks the device's host key, pinned at enrollment. `iot-admin` has `sudo`.
 
 In the session, a service's components run as `ggc_user` from Greengrass's work folders, and keep their data under `/var/lib/iot-services/<service>/`. `sudo journalctl -u 'ggl.*'` shows Greengrass and component logs.
 
@@ -57,19 +57,16 @@ iotctl token purge                             # mark tokens past their expiry d
 
 ### Change a device's rings
 
-A device's rings decide which services it runs. Enrollment sets them; afterwards change them here. Only membership changes: the device keeps its certificate and host key.
+A device's ring decides which Base release it follows (canary or production). Enrollment sets it; afterwards change them here. Only membership changes: the device keeps its certificate and host key.
 
 ```bash
-iotctl rings show edge-rpi-1a2b3c4d                            # its Base ring and its service ring
-iotctl rings add  edge-rpi-1a2b3c4d APRS-Prod --approve-production   # ◀ type edge-rpi-1a2b3c4d:add:APRS-Prod; leaves APRS-Canary
-iotctl rings add  edge-rpi-1a2b3c4d Base-Prod --approve-production   # leaves Base-Canary
-iotctl rings add  edge-rpi-1a2b3c4d ADSB-Canary --switch-service     # ◀ type edge-rpi-1a2b3c4d:switch:ADSB-Canary
+iotctl rings show edge-rpi-1a2b3c4d                            # its Base ring
+iotctl rings add  edge-rpi-1a2b3c4d Base-Prod --approve-production   # ◀ type edge-rpi-1a2b3c4d:add:Base-Prod; leaves Base-Canary
 ```
 
-- **Rules:** every device is in exactly one Base ring and exactly one service ring, because a device runs one service. Adding a ring always replaces the ring of the same kind: the new ring is added first, then the old one is left, so the device is never without a Base ring or a service. Any production ring needs `--approve-production`.
-- **Switching service** (for example APRS → ADSB) needs `--switch-service`: Greengrass removes the old service's components and installs the new one's. The old service's data stays in S3; its local folder under `/var/lib/iot-services/` is left on the device.
-- **There is no remove.** The Base ring carries the secure tunnel and host updates, and a device without a service has no purpose. Retire the device instead.
-- **Only enrolled devices** (`iotctl enroll verify` passed) can be changed, and a device in a group that is not a fleet ring, or in no service ring or two, is refused until that is sorted out by hand.
+- **Rules:** every device is in exactly one Base ring. Adding a ring replaces the current one: the new ring is added first, then the old one is left, so the device is never without a Base ring. `Base-Prod` needs `--approve-production`.
+- **There is no remove.** The Base ring carries the secure tunnel and host updates. Retire the device instead.
+- **Only enrolled devices** (`iotctl enroll verify` passed) can be changed, and a device in a group that is not a fleet ring, or in no Base ring or two, is refused until that is sorted out by hand.
 - **When it takes effect:** Greengrass applies the new set of deployments on the device's next deployment check. Check with `iotctl status <thing>`.
 - **Record:** each change is appended to `/var/lib/iot-fleet/enrollments/<thing>/rings.tsv` (time, action, ring, ring left, who) as well as the audit log.
 
@@ -118,7 +115,7 @@ iotctl release deploy Base-Prod b-2026-12            # ◀ type Base-Prod:b-2026
 
 It records the outcome in `/var/lib/iot-fleet-device/host-update.state`, which `iotctl device check` reports. A failure fails the Greengrass deployment. It never reboots: when the kernel, a library or nucleus lite needs one, `check` shows `reboot_required=yes`, and you reboot with `iotctl device reboot` when it suits you. Old kernels stay installed until a change set removes them (`--remove linux-image-<version>`).
 
-**The Base production gate.** For a Base release, `verify-canary` also runs a `check` job on the canary. It requires the release applied with `result=ok`, the live package state equal to the change set's resulting state (and, for the current component version, to the station's own `changes-<arch>.zip`), no baseline drift, no pending reboot, the station's `host-prep.sh`, and no rolled-back nucleus lite. `deploy Base-Prod` then needs a verified canary for every architecture × service present in `Base-Prod`: a Pi running APRS and a NUC running ADSB in production need an APRS Pi canary and an ADSB NUC canary.
+**The Base production gate.** For a Base release, `verify-canary` also runs a `check` job on the canary. It requires the release applied with `result=ok`, the live package state equal to the change set's resulting state (and, for the current component version, to the station's own `changes-<arch>.zip`), no baseline drift, no pending reboot, the station's `host-prep.sh`, and no rolled-back nucleus lite. `deploy Base-Prod` then needs a verified canary for every architecture present in `Base-Prod`: a Pi and a NUC in production need a Pi canary and a NUC canary.
 
 **Nucleus lite upgrade at boot.** `iot-staged-upgrade.service` runs after Greengrass starts. It installs the staged package, and if Greengrass does not reconnect within 5 minutes it reinstalls the previous one. `check` reports `nucleus_result` (`ok <version>` or `rolled-back <version>`). A rolled-back version is not staged again on that device. A new nucleus lite version that needs new libraries needs them added by a change set first.
 
@@ -141,7 +138,7 @@ One-off actions go to the device as AWS IoT Jobs. The device's `iot-jobs-agent` 
 ```bash
 iotctl device check   edge-rpi-1a2b3c4d             # read-only: drift, host update, reboot_required, nucleus, OS, arch
 iotctl device reboot  edge-rpi-1a2b3c4d             # ◀ type edge-rpi-1a2b3c4d:reboot; waits for the next boot
-iotctl device reboot  --ring APRS-Canary            # ◀ type APRS-Canary:reboot; 10 per minute, stops at 20% failures
+iotctl device reboot  --ring Base-Canary            # ◀ type Base-Canary:reboot; 10 per minute, stops at 20% failures
 iotctl device restart-greengrass edge-rpi-1a2b3c4d
 iotctl device jobs    edge-rpi-1a2b3c4d             # its fleet jobs and their status
 iotctl device job     <job-id>
@@ -291,7 +288,7 @@ Without a backup, enrolled devices keep running and still accept Greengrass depl
 |---|---|
 | `iotctl: … is not a member of iot-management` | `id` shows your groups. Log out and in after being added |
 | `Host key verification failed` | The device was re-imaged. Do not edit `known_hosts`; retire and re-enroll the device |
-| Receiver/Uploader `Install` fails ("not installed") | Baseline drift: `iotctl device check <thing>`; deploy a Base release with the current baseline |
+| A component's `Install` fails ("not installed") | Baseline drift: `iotctl device check <thing>`; deploy a Base release with the current baseline |
 | HostUpdate deployment FAILED | `iotctl device check <thing>` shows `host_update_detail`; see [Host update recovery](#host-update-recovery) |
 | A job stays QUEUED | The device is offline or `iot-jobs-agent` is not running: `iotctl health <thing>`, then `systemctl status iot-jobs-agent` in a tunnel session |
 | `iotctl: refusing to run with stored AWS keys` | Remove the key files from `/var/lib/iot-fleet/.aws`. The management station uses its instance profile or Roles Anywhere |

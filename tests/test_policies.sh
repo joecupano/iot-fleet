@@ -17,11 +17,11 @@ EOF
 test_all_policies_render_and_lint() {
   render
   local f
-  for f in thing tes tes-trust data-bucket art-bucket access-readonly access-breakglass fleet-scp; do
+  for f in thing tes tes-trust art-bucket access-readonly access-breakglass fleet-scp; do
     assert_file "$T/p/$f.json"
     python3 -I -m json.tool "$T/p/$f.json" >/dev/null
   done
-  for f in thing tes data-bucket art-bucket; do run_ok python3 -I "$REPO/mgt-station/lib/fleetlib.py" check-policy "$T/p/$f.json"; done
+  for f in thing tes art-bucket; do run_ok python3 -I "$REPO/mgt-station/lib/fleetlib.py" check-policy "$T/p/$f.json"; done
   assert_no_aws
 }
 
@@ -66,14 +66,13 @@ EOF
   done
 }
 
-test_tes_policy_scopes_uploads_to_own_prefix() {
+test_tes_policy_is_read_only_for_artifacts_and_has_no_uploads() {
   render
   pycheck '
 s = stmts(load("tes"))
-up = s["UploadOwnThingPrefix"]
-assert up["Resource"] == ["arn:aws:s3:::iot-fleet-data-111122223333/aprs/thing=${credentials-iot:ThingName}/*"], up
-assert up["Condition"]["Null"] == {"credentials-iot:ThingName": "false"}
-assert sorted(up["Action"]) == ["s3:AbortMultipartUpload", "s3:PutObject"]
+# devices have no data bucket: nothing in the policy writes to S3 at all
+assert "UploadOwnThingPrefix" not in s
+assert not any("iot-fleet-data" in str(x) for x in s.values())
 # artifact access is read-only and writes are explicitly denied
 r = s["ReadFleetArtifacts"]
 assert r["Action"] == "s3:GetObject" and r["Resource"] == "arn:aws:s3:::iot-fleet-artifacts-111122223333/com.ne2z.*"
@@ -96,10 +95,10 @@ assert trust["Principal"] == {"Service": "credentials.iot.amazonaws.com"}
 '
 }
 
-test_buckets_enforce_https_and_deny_device_artifact_writes() {
+test_bucket_enforces_https_and_denies_device_artifact_writes() {
   render
   pycheck '
-for name, bucket in (("data-bucket", "iot-fleet-data-111122223333"), ("art-bucket", "iot-fleet-artifacts-111122223333")):
+for name, bucket in (("art-bucket", "iot-fleet-artifacts-111122223333"),):
     s = stmts(load(name))["DenyInsecureTransport"]
     assert s["Effect"] == "Deny" and s["Condition"] == {"Bool": {"aws:SecureTransport": "false"}}
     assert s["Resource"] == [f"arn:aws:s3:::{bucket}", f"arn:aws:s3:::{bucket}/*"]
@@ -123,9 +122,9 @@ test_malformed_inputs_refuse_to_render() {
   sed 's/^export ACCOUNT_ID=.*/export ACCOUNT_ID=12345/' "$FLEET_ENV_FILE" > "$T/env1.sh"
   FLEET_ENV_FILE="$T/env1.sh" run_fail "$REPO/mgt-station/ops/policy.sh" render --out "$T/p"
   assert_contains "$OUT" "ACCOUNT_ID is missing or malformed"
-  sed 's/^export DATA_BUCKET=.*/export DATA_BUCKET=bad\\"bucket/' "$FLEET_ENV_FILE" > "$T/env2.sh"
+  sed 's/^export ART_BUCKET=.*/export ART_BUCKET=bad\\"bucket/' "$FLEET_ENV_FILE" > "$T/env2.sh"
   FLEET_ENV_FILE="$T/env2.sh" run_fail "$REPO/mgt-station/ops/policy.sh" render --out "$T/p"
-  assert_contains "$OUT" "DATA_BUCKET is missing or malformed"
+  assert_contains "$OUT" "ART_BUCKET is missing or malformed"
   assert_no_aws
 }
 
@@ -190,9 +189,9 @@ for doc in (ro, bg):
                          "iot:CreateCertificateFromCsr", "iot:AttachPolicy", "iot:CreatePolicyVersion",
                          "iot:AddThingToThingGroup", "s3:PutObject"), a
         assert not a.endswith(":*"), a
-# data access stays inside the APRS prefix; logs inside the fleet log groups
+# no S3 data access at all; logs inside the fleet log groups
 s = stmts(ro)
-assert s["ReadServiceData"]["Resource"] == ["arn:aws:s3:::iot-fleet-data-111122223333/aprs/*"]
+assert not any(a.startswith("s3:") for a in acts(ro)), "read-only access reaches S3"
 assert s["ReadFleetLogs"]["Resource"] == "arn:aws:logs:us-east-1:111122223333:log-group:/aws/greengrass/*"
 d = stmts(bg)["DetachStationInstanceProfile"]["Condition"]["ArnEquals"]["ec2:InstanceProfile"]
 assert d == "arn:aws:iam::111122223333:instance-profile/IoTFleetStationProfile", d

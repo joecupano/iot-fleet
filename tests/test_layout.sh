@@ -53,8 +53,6 @@ test_mgt_station_works_on_its_own() {
   assert_no_file "$F/station"
   run_ok "$T/ms/ops/policy.sh" render --out "$T/pol"
   assert_file "$T/pol/thing.json"
-  write_manifest r1 1.1.0 1.1.0 N0CALL-10
-  run_ok "$T/ms/ops/release.sh" render APRS-Canary r1
   write_base_manifest b1 2.0.1
   run_ok "$T/ms/ops/release.sh" render Base-Canary b1
 }

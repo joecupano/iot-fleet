@@ -355,14 +355,12 @@ def handle_message(tid, payload):
 
 
 def check_rings(rings):
-    """'Base-Canary,APRS-Canary': exactly one base ring, then exactly one service
-    ring: a device runs one service. (ops/enroll.sh checks them against the registry.)"""
+    """'Base-Canary': exactly one base ring. (ops/enroll.sh checks it against the registry.)"""
     names = rings.split(",") if rings else []
     if not names or not all(RING_RE.match(r) for r in names) or len(set(names)) != len(names):
         raise SystemExit("ERROR: invalid rings")
-    services = [r.rsplit("-", 1)[0] for r in names]
-    if len(services) != 2 or services[0] != "Base" or services[1] == "Base":
-        raise SystemExit("ERROR: rings must be one base ring followed by exactly one service ring")
+    if len(names) != 1 or names[0].rsplit("-", 1)[0] != "Base":
+        raise SystemExit("ERROR: rings must be exactly one base ring")
     return names
 
 

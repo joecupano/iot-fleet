@@ -18,7 +18,7 @@ device_rules() {   # device_rules <final status> [extra rules, JSON, with traili
  {"match": ["describe-job-execution", "execution.status"], "stdout": "$1"},
  {"match": ["cancel-job"], "stdout": "{}"},
  {"match": ["list-job-executions-for-thing"], "stdout": "iotfleet-check-$THING-20261206T120000Z\tSUCCEEDED\t1.0\n6c9d8b8e-0000\tSUCCEEDED\t1.0"},
- {"match": ["describe-job", "--job-id"], "stdout": "IN_PROGRESS\tarn:aws:iot:us-east-1:111122223333:thinggroup/APRS-Canary\t3\t0\t1\t1"}
+ {"match": ["describe-job", "--job-id"], "stdout": "IN_PROGRESS\tarn:aws:iot:us-east-1:111122223333:thinggroup/Base-Canary\t3\t0\t1\t1"}
 ]
 EOF
 }
@@ -62,11 +62,11 @@ test_reboot_needs_confirmation_and_reports_new_boot() {
 
 test_ring_reboot_rolls_out_and_production_needs_approval() {
   device_rules SUCCEEDED
-  run_fail "$D" reboot --ring APRS-Prod --confirm APRS-Prod:reboot
+  run_fail "$D" reboot --ring Base-Prod --confirm Base-Prod:reboot
   assert_contains "$OUT" "needs --approve-production"
   assert_aws_count create-job 0
-  run_ok "$D" reboot --ring APRS-Prod --approve-production --confirm APRS-Prod:reboot
-  assert_aws_count "--targets arn:aws:iot:us-east-1:111122223333:thinggroup/APRS-Prod" 1
+  run_ok "$D" reboot --ring Base-Prod --approve-production --confirm Base-Prod:reboot
+  assert_aws_count "--targets arn:aws:iot:us-east-1:111122223333:thinggroup/Base-Prod" 1
   assert_aws_count '"maximumPerMinute": 10' 1
   assert_aws_count '"thresholdPercentage": 20' 1
   assert_aws_count describe-job-execution 0           # does not wait
@@ -79,13 +79,13 @@ test_jobs_lists_only_fleet_jobs_and_job_shows_counts() {
   run_ok "$D" jobs "$THING"
   assert_contains "$OUT" "iotfleet-check-$THING-20261206T120000Z"
   assert_not_contains "$OUT" "6c9d8b8e"
-  run_ok "$D" job "iotfleet-reboot-APRS-Canary-20261206T120000Z"
+  run_ok "$D" job "iotfleet-reboot-Base-Canary-20261206T120000Z"
   assert_contains "$OUT" "succeeded: 3  failed: 0  queued: 1  in progress: 1"
 }
 
 test_cancel_and_input_validation() {
   device_rules SUCCEEDED
-  local id="iotfleet-reboot-APRS-Canary-20261206T120000Z"
+  local id="iotfleet-reboot-Base-Canary-20261206T120000Z"
   run_fail "$D" cancel "$id" </dev/null
   assert_contains "$OUT" "--confirm $id:cancel"
   run_ok "$D" cancel "$id" --confirm "$id:cancel"

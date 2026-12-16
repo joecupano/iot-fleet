@@ -2,7 +2,7 @@
 
 Use this document to wipe a lab or test installation and start again from [FIRST-TIME-SETUP.md](FIRST-TIME-SETUP.md): a new administrator workstation, a new management station, clean AWS accounts and reflashed devices.
 
-**Use this only for a lab.** Everything here is destructive: it deletes device identities, the APRS data and the audit trail. Nothing can be recovered afterwards, and every device has to be reflashed and enrolled again. If you want to keep the APRS data, download it from `iot-fleet-data-<account>` before you start.
+**Use this only for a lab.** Everything here is destructive: it deletes device identities and the audit trail. Nothing can be recovered afterwards, and every device has to be reflashed and enrolled again.
 
 ## What a fresh start means
 
@@ -21,7 +21,7 @@ Do the AWS part **before** you retire the old workstation if you can: it already
 
 Use this checklist to tear down a lab and build it again from nothing. Each step links to the details below.
 
-1. **Keep what you need.** Download any APRS data you want from `iot-fleet-data-<account>`. Note the values you'll reuse: the fleet region, the Identity Center region, the station's address and edge networks, and `DEVICE_EXTRA_BUCKETS` from the old `/etc/iot-fleet/station.env` (the AWS-owned Greengrass bucket names you found in the lab still apply).
+1. **Keep what you need.** Note the values you'll reuse: the fleet region, the Identity Center region, the station's address and edge networks, and `DEVICE_EXTRA_BUCKETS` from the old `/etc/iot-fleet/station.env` (the AWS-owned Greengrass bucket names you found in the lab still apply).
 2. **Stop everything that talks to AWS.** Power off every device and the old management station, so nothing re-creates what you delete.
 3. **Sign in to the fleet account** from the workstation ([Sign in to the old account](#sign-in-to-the-old-account)). In situation B, use an `AdministratorAccess` session: the fleet's service control policy blocks some deletions from anything else.
 4. **Take the inventory** ([Take an inventory first](#take-an-inventory-first)), and check that everything listed belongs to the fleet.

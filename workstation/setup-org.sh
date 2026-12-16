@@ -59,7 +59,7 @@ done
   || die "AWS_PROFILE is $ORG_PROFILE: unset it (env.sh must resolve the fleet account through the fleet profile)"
 
 bootstrap_env   # fleet values: ACCOUNT_ID is the fleet account
-require_vars AWS_REGION ACCOUNT_ID DATA_BUCKET DEVICE_POLICY
+require_vars AWS_REGION ACCOUNT_ID DEVICE_POLICY
 FLEET="$ACCOUNT_ID"
 
 GROUP_ADMINS=IoTFleetAdmins GROUP_OPS=IoTFleetOperators GROUP_BG=IoTFleetBreakGlass
@@ -69,7 +69,7 @@ P="$FLEET_STATE_DIR/build/policies" A="$FLEET_STATE_DIR/build/org-alerts"
 KINDS=(identity-center organization elevated-session root)
 
 # ---- render the fleet-account documents first (no AWS)
-export AWS_REGION ACCOUNT_ID DATA_BUCKET DEVICE_POLICY
+export AWS_REGION ACCOUNT_ID DEVICE_POLICY
 mkdir -p "$P" "$A"
 fleetpy render-policy access-readonly --out "$P/access-readonly.json"
 fleetpy render-policy access-breakglass --out "$P/access-breakglass.json"
@@ -160,7 +160,7 @@ ensure_set() {   # ensure_set <name> <ISO duration> <description> <policy file> 
     log "assigned $name to its group on the fleet account"
   fi
 }
-ensure_set "$SET_RO" PT8H "IoT fleet: read-only views (IoT, Greengrass, fleet logs, APRS data, CloudTrail)" \
+ensure_set "$SET_RO" PT8H "IoT fleet: read-only views (IoT, Greengrass, fleet logs, CloudTrail)" \
   "$P/access-readonly.json" "$G_OPS"
 ensure_set "$SET_BG" PT1H "IoT fleet: emergency stop only (certificates, deployments, tunnels, station access)" \
   "$P/access-breakglass.json" "$G_BG"
