@@ -47,7 +47,7 @@ In the session, a service's components run as `ggc_user` from Greengrass's work 
 
 ### Enrollment tokens
 
-Creating tokens is part of [device setup](DEVICE-SETUP.md#4-create-tokens-management-station). Housekeeping:
+Creating tokens is part of [device setup](DEVICE-SETUP.md#4-create-tokens-management-station-handoff). Housekeeping:
 
 ```bash
 iotctl token list                              # every token and its status
