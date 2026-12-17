@@ -3,13 +3,11 @@
 #   workstation/   the administrator workstation (runs from the checkout)
 #   mgt-station/   the management station (copied to /opt/iot-fleet by install.sh)
 #   edge/          edge devices: host baseline (built into images) and session checks
-# Shared files are copied, not shared; the copies must stay identical.
+# The workstation has its own small common.sh; only the device baseline is copied.
 source "$(dirname "$0")/lib.sh"
 
 # original|copy
 COPIES=(
-  "mgt-station/lib/common.sh|workstation/lib/common.sh"
-  "mgt-station/lib/fleetlib.py|workstation/lib/fleetlib.py"
   "edge/host-prep.sh|mgt-station/services/base/components/com.ne2z.platform.HostUpdate/host-prep.sh"
 )
 
