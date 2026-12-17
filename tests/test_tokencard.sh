@@ -13,11 +13,11 @@ TOK3="00112233445566ff.$(printf -- '-%.0s' {1..43})"
 card() { mkdir -p "$1"; : > "$1/config.txt"; : > "$1/cmdline.txt"; }
 tokfile() { cat "$1/iot-enroll.token"; }
 
-test_token_pattern_matches_station_and_pi() {
+test_token_pattern_matches_the_first_boot_agent_pattern() {
   # Same pattern once the Python capture groups are removed.
   local re f py
   re="$(sed -n "s/^TOKEN_RE='\(.*\)'$/\1/p" "$REPO/workstation/lib/tokencard.sh")"
-  for f in mgt-station/lib/enrollsvc.py edge/host-prep.sh; do
+  for f in edge/host-prep.sh; do
     py="$(sed -n 's/^TOKEN_RE = re.compile(r"\(.*\)")$/\1/p' "$REPO/$f" | tr -d '()')"
     assert_eq "$py" "$re" "(TOKEN_RE in $f)"
   done

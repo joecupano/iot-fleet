@@ -27,7 +27,7 @@ mkdeb() {   # mkdeb <arch> <pkg> <ver>
 hu_env() {
   export FLEET_STATION_ENV_MARKER="$T/not-a-station" FLEET_UBUNTU_ARCHIVE_KEYRING="$T/keyring.gpg" FAKE_APT="$T/apt"
   echo key > "$T/keyring.gpg"
-  cp -r "$REPO/mgt-station/services" "$T/svc"; export FLEET_SERVICES_DIR="$T/svc"
+  cp -r "$REPO/workstation/services" "$T/svc"; export FLEET_SERVICES_DIR="$T/svc"
   HU="$T/svc/base/components/com.ne2z.platform.HostUpdate"
   mkdir -p "$FLEET_STATE_DIR/image/greengrass" "$T/apt" "$T/bin"
   echo GREENGRASS_LITE_PACKAGE=aws-greengrass-lite > "$FLEET_STATE_DIR/image/greengrass/artifacts.lock"
@@ -246,9 +246,6 @@ PY
   run_fail apply_hu "$T/swapped.zip"; assert_contains "$OUT" "sha256 mismatch"
   run_fail apply_hu "$HU/changes-aarch64.zip" 'B2 x'
   [ ! -s "$T/apt/log" ] && [ ! -s "$T/sysrun.log" ] || fail "changed the host before validating its inputs"
-  # the recipe passes the publish check once both change sets and nucleus zips exist
-  cp "$HU/nucleus-aarch64.zip" "$HU/nucleus-x86_64.zip"
-  run_ok python3 -I "$REPO/mgt-station/lib/fleetlib.py" check-recipe --dir "$HU" --component com.ne2z.platform.HostUpdate --version 1.0.0
 }
 
 run_tests

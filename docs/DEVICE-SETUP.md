@@ -4,7 +4,7 @@ This document walks you through turning a Raspberry Pi 4/5 or an Intel N100 NUC 
 
 You build one image per platform (`rpi`, `nuc`) per management station, and again when the device baseline or Greengrass changes. You repeat the per-device steps for every new device. The image carries no application software: the Base components arrive through Greengrass once the device is enrolled into its ring.
 
-**Images are built entirely on the administrator workstation.** The management station builds nothing and runs no image commands. It only publishes its *public* identity, which every image must contain so that devices can recognise the station: the station CA certificate, the `iot-fleet` SSH public key and its address. `mgt-station/install.sh` writes these to `/etc/iot-fleet/public/` (readable by anyone, no secrets), and the workstation copies them with `scp`. The image scripts refuse to run on the management station.
+**Images are built entirely on the administrator workstation.** The management station builds nothing and runs no image commands. It only publishes its *public* identity, which every image must contain so that devices can recognise the station: the station CA certificate, the `iot-fleet` SSH public key and its address. the station's `install.sh` writes these to `/etc/iot-fleet/public/` (readable by anyone, no secrets), and the workstation copies them with `scp`. The image scripts refuse to run on the management station.
 
 ## What you need
 
@@ -55,7 +55,7 @@ workstation/image.sh pin-base nuc https://cloud-images.ubuntu.com/releases/noble
 workstation/image.sh pin-greengrass --arch arm64 2.7.0 https://github.com/aws-greengrass/aws-greengrass-lite/releases/download/v2.7.0/aws-greengrass-lite-deb-arm64.zip bcf9906a697bf102e22aad6fa7ea21f4e2dc8918c70012a1bbc9e1e98c5d6e35
 workstation/image.sh pin-greengrass --arch amd64 2.7.0 https://github.com/aws-greengrass/aws-greengrass-lite/releases/download/v2.7.0/aws-greengrass-lite-deb-x86-64.zip 5932bcdad632b1e1bf4dab95aae766ed15f82d9acb8dcbe842fc4101fff682e6
 workstation/image.sh hostupdate-artifact               # the same nucleus lite pins, for host updates (HostUpdate component)
-git add workstation/image/base-images.lock workstation/image/greengrass/artifacts.lock mgt-station/services/base/components/com.ne2z.platform.HostUpdate/nucleus-*.zip && git commit -m "Pin edge image inputs"
+git add workstation/image/base-images.lock workstation/image/greengrass/artifacts.lock workstation/services/base/components/com.ne2z.platform.HostUpdate/nucleus-*.zip && git commit -m "Pin edge image inputs"
 
 # one bundle per platform
 workstation/image.sh bundle --platform rpi --station <you>@<management-station>   # writes edge-image-bundle-rpi.tar
@@ -85,7 +85,7 @@ sudo workstation/image/build-image.sh --platform nuc --bundle edge-image-bundle-
 # record each image's package state, for HostUpdate change sets; commit it
 workstation/hostupdate.sh states add arm64 build/image/edge-rpi-<date>-<baseline>.dpkg-status
 workstation/hostupdate.sh states add amd64 build/image/edge-nuc-<date>-<baseline>.dpkg-status
-git add mgt-station/services/base/components/com.ne2z.platform.HostUpdate/states && git commit -m "Record image package states"
+git add workstation/services/base/components/com.ne2z.platform.HostUpdate/states && git commit -m "Record image package states"
 ```
 
 - **What it does:** checks the base image against `base-images.lock` and the bundle against its `SHA256SUMS`; copies the base image to a raw image and grows it to 8 GB (`--size`); loop-mounts it; runs `host-prep.sh apply --image --platform <p>` in a chroot (the arm64 Pi image runs through `qemu-user-static` on an x86_64 workstation); removes SSH host keys, the machine-id, apt lists and logs; writes `/etc/iot-fleet/image-release`; and compresses the result to `build/image/edge-<platform>-<date>-<baseline>.img.xz`.
@@ -105,7 +105,7 @@ git add mgt-station/services/base/components/com.ne2z.platform.HostUpdate/states
 #### When to build a new image
 
 - The device baseline (`edge/host-prep.sh`), a base image or the pinned Greengrass version changes. Enrolled devices get baseline, package and nucleus lite changes through a Base release instead; see [DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md#host-updates).
-- The management station's SSH key, CA or address changes. Re-run `mgt-station/install.sh` on the station so it republishes `/etc/iot-fleet/public/`, then create new bundles. See [DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md#management-station-key-or-ca-change).
+- The management station's SSH key, CA or address changes. Re-run the station's `install.sh` on the station so it republishes `/etc/iot-fleet/public/`, then create new bundles. See [DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md#management-station-key-or-ca-change).
 
 ---
 
@@ -194,7 +194,7 @@ iotctl enroll verify edge-rpi-1a2b3c4d          # after the device picked up its
 iotctl status edge-rpi-1a2b3c4d
 ```
 
-The device destroys its token once enrolled, then runs whatever releases are deployed to its ring ([RELEASE-MANAGEMENT.md](RELEASE-MANAGEMENT.md#your-first-release)).
+The device destroys its token once enrolled, then runs whatever releases are deployed to its ring (see the `management-station` branch's release-management guide).
 
 ## Network at first boot
 
@@ -208,7 +208,7 @@ From its first boot, a device talks only to the management station, and only ove
 | `pin-base` says the signature does not verify | The URL points at a mirror or a release whose `SHA256SUMS.gpg` isn't signed by the expected key, or the keyring package is missing (`sudo apt install ubuntu-keyring ubuntu-cloudimage-keyring`). Use the cdimage.ubuntu.com (Pi) or cloud-images.ubuntu.com (NUC) release directory |
 | `workstation/image/build-image.sh` says arm64 binfmt is not registered | `sudo apt install qemu-user-static binfmt-support`, then check `ls /proc/sys/fs/binfmt_misc/qemu-aarch64` |
 | `bundle` asks for your SSH password, or your key passphrase more than once | `bundle` makes one SSH login to the management station. A password prompt means your key isn't installed there: run `ssh-copy-id <you>@<management-station>` ([Step 5](WORKSTATION-SETUP.md#step-5-set-up-ssh-access-to-the-management-station)). To type the passphrase only once per session, run `ssh-add` first |
-| `bundle` says a station file is missing | The station was installed before it published `/etc/iot-fleet/public/`. Re-run `sudo mgt-station/install.sh --env station.env` on it |
+| `bundle` says a station file is missing | The station was installed before it published `/etc/iot-fleet/public/`. Re-run the station's `install.sh` on it |
 | A token script says the path is not a token target | The card or stick isn't mounted, or you passed the wrong path. Ubuntu mounts a Pi card at `/media/$USER/system-boot` and a token stick at `/media/$USER/IOT-TOKEN`; the stick must be vfat with exactly that label. On WSL2, mount the drive letter first |
 | Device never appears in `iotctl enroll queue` | Is the token on the card's boot partition, the NUC's EFI partition or the `IOT-TOKEN` stick (`iot-enroll.token`) and not expired (`iotctl token list`)? Is the wired network connected (WiFi is never used)? Can the device reach the management station on 8884? Check `journalctl -u iot-enrolld` and the mosquitto log on the management station |
 | Request shows `conflict` | Two tokens claimed one thing, or a device changed its CSR. Reject the wrong one with `iotctl enroll reject <token> --reason …` |

@@ -2,7 +2,7 @@
 
 This document is for people who change the code in this repository. It covers the local checks, which need no AWS account, network or device, and the live acceptance sequence for an AWS sandbox with two Raspberry devices.
 
-Every script the documentation invokes is committed executable (Git mode `100755`). Maintainers change modes with `git update-index --chmod=+x <file>`; `tests/test_release.sh` checks every script the documents mention.
+Every script the documentation invokes is committed executable (Git mode `100755`). Maintainers change modes with `git update-index --chmod=+x <file>`; `tests/test_layout.sh` checks every script the documents mention.
 
 ## Local checks
 
@@ -15,30 +15,19 @@ tests/run.sh
 This runs, without AWS, network or device:
 - `bash -n` on every script, including the files embedded in `host-prep.sh`
 - Python compile checks
-- rendering of every deployment, policy and management station configuration
 - `git diff --check`
 - these suites:
 
 | Suite | Covers |
 |---|---|
-| `tests/test_release.sh` | release manifests, rendering to the Base rings, publishing (with a fixture component), canary gating (a canary pass for every architecture in the production ring, and a passing host report from a `check` job whose package state matches the published change set's `TO`), rollback |
-| `tests/test_services.sh` | the registry: validation rules (component prefixes, Base limits, config regexes, templates), ring resolution, and a fixture service flowing into rings and releases (the shipped registry has only Base) |
-| `tests/test_enroll.sh` | queue approval, collisions, retries; ring sets (exactly one Base ring, production needs `--approve-production`); OS, platform and architecture checks for Pi and NUC |
-| `tests/test_policies.sh` | device, management station and people (read-only, break-glass) policy scope; the fleet SCP (station-only actions, stop actions left alone, the 10,240-character limit); trail bucket policies; alert patterns |
 | `tests/test_host_prep.sh` | device baseline v6 (Ubuntu 24.04, Pi and NUC): the station named by IP only, no network package sources, update timers masked, no package installs on a running device, the `package-state` list and its sha; the jobs agent and staged nucleus lite upgrade units and when they run, platform recorded once, OS refused unless Ubuntu 24.04, purged packages and the apt pin, wired-only netplan, plain `resolv.conf`, USB/serial/Bluetooth access for components, the `iot-wifi` scan helper and its single sudoers line, image stage |
 | `tests/test_image.sh` | image inputs and build on the workstation: the station's published public identity, base-image pins (signed `SHA256SUMS`, 24.04 file names), Greengrass pins per architecture (`Architecture` field), one bundle per platform carrying only its architecture, `workstation/image/build-image.sh` input checks and the in-root steps (baseline applied, identity and build state stripped) with a stand-in chroot, refusal on the management station, the image's dpkg status and `PACKAGES_SHA256` recorded; the HostUpdate nucleus zips (deterministic, one architecture each) |
 | `tests/test_hostupdate.sh` | package change sets: `workstation/hostupdate.sh` states (add, list, retire), `plan` and `build` against a stand-in apt (every from-state must reach the same state, explicit removals, the baseline's `PACKAGES` and `PURGED` enforced, deterministic `changes-<arch>.zip`); `apply-host-update.sh` on the device (zip and deb hashes checked, a state not in `FROM` refused, apt's simulation must predict `TO`, both refused before any change; install, verify, baseline, nucleus staging, skip on re-run) |
-| `tests/test_jobs.sh` | `iotctl device` and `mgt-station/lib/jobs.sh`: job IDs and targets, ring rollout and abort settings, confirmations and production approval, waiting, cancel, AWS errors not mistaken for a missing job |
 | `tests/test_jobs_agent.py` | the device's `iot-jobs-agent` against fake MQTT messages: only `iotfleet-` jobs, unknown actions REJECTED, each job once, reboot completed across a boot ID change, rotation actions |
 | `tests/check_doc_links.py` | every relative link in `README.md` and `docs/*.md` points at an existing file, and every `#anchor` at a heading in it, so renumbering or renaming a step can't leave a dead link |
-| `tests/test_layout.sh` | repository layout: the device baseline copy is identical (`host-prep.sh`); `mgt-station/` installs and runs with nothing else from the clone, and a re-install removes stale files; `workstation/` runs with only `edge/` and `mgt-station/services/` beside it |
-| `tests/test_station.sh` | management station install, rendered gateway (DNS and NTP; SNI pass-through to the AWS endpoints and only the fleet's buckets plus `DEVICE_EXTRA_BUCKETS`, path-style S3 refused; no Ubuntu names, no apt cache; devices told the station by IP), `iotctl` identity and audit |
-| `tests/test_certs.sh` | management station certificates: renewal, the try-before-switch step, root-only CA keys, migration from the older layout |
-| `tests/test_lifecycle.sh` | rotation over faked IoT Jobs (CSR job, certificate job, resume after an offline device, finalize and rollback jobs), retire |
-| `tests/test_rings.sh` | `iotctl rings`: show, add, move between canary and production (add before leave); zero or two Base rings and foreign groups refused; production approval; audit record |
+| `tests/test_layout.sh` | repository layout: the device baseline copy in the HostUpdate component is identical to `edge/host-prep.sh`; no `mgt-station/` folder; `workstation/` runs with only `edge/` beside it; every script named in the README and docs exists and is executable |
 | `tests/test_artifacts.sh` | self-contained component artifacts: `build-artifact.sh` lock (baseline and required packages left out) and build (programs checked for the right CPU, libraries by SONAME, reproducible zips, refusal on the station), the recipe architecture rule |
 | `tests/test_tokencard.sh` | workstation token writers: format and target checks (Pi boot partition, NUC EFI partition, `IOT-TOKEN` stick), batch order, unswapped cards; the same locations as the first-boot agent |
-| `tests/test_enrollsvc.py` | the full first-boot protocol between the real agent and the real management station service, in-process; NUC thing names (SMBIOS plus the built-in wired NIC, duplicate UUIDs, USB adapters ignored); Pi model detection; token search order (boot partition, EFI partition, USB stick) |
 
 ## Sandbox acceptance sequence (one Pi and one NUC)
 

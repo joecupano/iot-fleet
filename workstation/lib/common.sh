@@ -6,13 +6,12 @@
 #   FLEET_STATE_DIR    where build/ lives (default: $FLEET_ROOT); point it at a
 #                      bigger disk for image builds
 #   FLEET_SERVICES_DIR the registry holding the HostUpdate component the
-#                      change sets are written into (default: the checkout's
-#                      mgt-station/services)
+#                      change sets are written into (default: $FLEET_ROOT/services)
 #   FLEET_ACTOR        the person acting (default: the login name)
 
 FLEET_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 FLEET_STATE_DIR="${FLEET_STATE_DIR:-$FLEET_ROOT}"
-FLEET_SERVICES_DIR="${FLEET_SERVICES_DIR:-$(cd "$FLEET_ROOT/.." && pwd)/mgt-station/services}"
+FLEET_SERVICES_DIR="${FLEET_SERVICES_DIR:-$FLEET_ROOT/services}"
 FLEET_ACTOR="${FLEET_ACTOR:-$(id -un)}"
 export FLEET_STATE_DIR FLEET_SERVICES_DIR FLEET_ACTOR
 

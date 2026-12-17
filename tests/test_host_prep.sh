@@ -315,38 +315,13 @@ EOF
   ! grep -qE 'connect|wpa|nmcli' "$w" || fail "helper can associate"
 }
 
-# Service components never run as root; only the Base platform component
-# HostUpdate does, because it applies this baseline. The registry enforces it too.
-test_component_recipes_never_run_as_root() {
-  local r
-  for r in "$REPO"/mgt-station/services/*/components/*/recipe.yaml; do
-    case "$r" in */services/base/components/com.ne2z.platform.HostUpdate/recipe.yaml) continue ;; esac
-    ! grep -q 'RequiresPrivilege: true' "$r" || fail "$r requests root"
-    ! grep -vE '^[[:space:]]*#' "$r" | grep -qE 'apt-get|usermod|modprobe|udevadm' || fail "$r changes the host"
-  done
-  local svc="$T/svc"; cp -r "$REPO/mgt-station/services" "$svc"
-  # a non-Base fixture service whose component asks for root is refused
-  mkdir -p "$svc/example/components/com.ne2z.example.Tool"
-  printf 'SERVICE=Example\nDESCRIPTION=Example fixture service\nCOMPONENT_PREFIX=com.ne2z.example.\nCOMPONENTS=com.ne2z.example.Tool\n' > "$svc/example/service.conf"
-  printf 'ComponentName: com.ne2z.example.Tool\nComponentVersion: "1.0.0"\nRequiresPrivilege: true\n' > "$svc/example/components/com.ne2z.example.Tool/recipe.yaml"
-  cp "$svc/base/deployment.template.json" "$svc/example/deployment.template.json"
-  run_fail python3 -I "$REPO/mgt-station/lib/fleetlib.py" services --services "$svc"
-  assert_contains "$OUT" "only Base platform components may run as root"
-}
-
-# The Pi account (iot-admin) and the station service account (iot-fleet) are
-# named in several files; each side must agree, and the two must differ.
+# The device account (iot-admin) is named in the baseline and must differ from the
+# station service account (iot-fleet).
 test_account_names_agree() {
   local pi svc
   pi="$(sed -n 's/^MGR=//p' "$HP")"
   [ "$pi" = iot-admin ] || fail "host-prep account: $pi"
-  grep -qx "DEVICE_USER=$pi" "$REPO/mgt-station/lib/tunnel.sh" || fail "tunnel user differs from $pi"
-  svc="$(sed -n 's/^SVC=\([^ ]*\) .*/\1/p' "$REPO/mgt-station/install.sh")"
-  [ "$svc" = iot-fleet ] || fail "station account: $svc"
-  grep -q "SVC=$svc\$" "$REPO/mgt-station/renew-certs.sh" || fail "renew-certs account differs from $svc"
-  grep -q "IOTCTL_SERVICE_USER:-$svc}" "$REPO/mgt-station/iotctl" || fail "iotctl account differs from $svc"
-  grep -qx "User=$svc" "$REPO/mgt-station/lib/stationlib.py" || fail "systemd account differs from $svc"
-  grep -q "ALL=($svc)" "$REPO/mgt-station/lib/stationlib.py" || fail "sudoers account differs from $svc"
+  svc=iot-fleet   # the management station's service account, which the device's SSH key comes from
   [ "$pi" != "$svc" ] || fail "Pi and station accounts share a name"
   ! grep -rnI -q "iot-manage[r]" "$REPO" --exclude-dir=.git || fail "the old account name is still present"
 }

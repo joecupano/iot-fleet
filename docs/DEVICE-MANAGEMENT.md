@@ -1,6 +1,6 @@
 # Device management
 
-This document covers looking after the fleet once it is running: the edge devices, Raspberry devices and NUCs alike (shell access, host updates, device actions, certificates, retirement), and the management station itself (administrators, audit, updates, keys, certificates and recovery). Platform releases to the devices are in [RELEASE-MANAGEMENT.md](RELEASE-MANAGEMENT.md).
+This document covers looking after the fleet once it is running: the edge devices, Raspberry devices and NUCs alike (shell access, host updates, device actions, certificates, retirement), and the management station itself (administrators, audit, updates, keys, certificates and recovery). Platform releases to the devices are in RELEASE-MANAGEMENT.md (release management is in the `management-station` branch docs).
 
 Every command runs as `iotctl …` from your own account on the management station. You must be in the `iot-management` group. Each command is written to the audit log with your account name.
 
@@ -77,7 +77,7 @@ Edge devices never start an update and never fetch a package. They have no packa
 | Change | How |
 |---|---|
 | **Packages**: OS, libraries, programs; added, upgraded or removed | a **change set** built on the workstation: `workstation/hostupdate.sh build --snapshot 20261208T000000Z [--add PKG]... [--remove PKG]...` writes `changes-aarch64.zip` and `changes-x86_64.zip` into the component: the `.deb` files to add or upgrade, and the names of the packages to remove. Bump the component version, publish a Base release |
-| **The host baseline**: netplan, udev/modprobe, firewall, sshd, the first-boot, jobs and rotation agents, the list of packages the baseline requires and purges | edit `edge/host-prep.sh` (bump `HOST_PREP_VERSION`), copy it into the component (`cp edge/host-prep.sh mgt-station/services/base/components/com.ne2z.platform.HostUpdate/`), bump the component version, publish a Base release. A package the baseline newly requires must also be added by a change set |
+| **The host baseline**: netplan, udev/modprobe, firewall, sshd, the first-boot, jobs and rotation agents, the list of packages the baseline requires and purges | edit `edge/host-prep.sh` (bump `HOST_PREP_VERSION`), copy it into the component (`cp edge/host-prep.sh workstation/services/base/components/com.ne2z.platform.HostUpdate/`), bump the component version, publish a Base release. A package the baseline newly requires must also be added by a change set |
 | **Greengrass nucleus lite** | pin the new `.deb` on the workstation (`workstation/image.sh pin-greengrass`), run `workstation/image.sh hostupdate-artifact`, bump the component version, publish a Base release. Nucleus lite cannot replace itself during a deployment, so the package is staged and installed at the next reboot |
 
 #### Package change sets
@@ -215,7 +215,7 @@ The management station runs a read-only copy of this repository from `/opt/iot-f
 
 ```bash
 cd ~/iot-fleet && git pull
-sudo mgt-station/install.sh --env station.env
+the station's install.sh
 ```
 
 Re-running `install.sh` is safe: it copies the code, re-renders the configuration from `station.env`, and keeps the CAs, keys, tokens, endpoints and state. Test changes on the workstation first ([TESTING.md](TESTING.md)).
@@ -230,12 +230,12 @@ Every device's `iot-admin` accepts exactly one key: the management station's.
 
 To replace the management station SSH key:
 1. Add the new public key as a second line through a baseline change, and roll it out as a Base release ([Host updates](#host-updates)), canary first.
-2. Switch the management station to the new key, then re-run `mgt-station/install.sh` so it republishes the public key in `/etc/iot-fleet/public/`.
+2. Switch the management station to the new key, then re-run the station's `install.sh` so it republishes the public key in `/etc/iot-fleet/public/`.
 3. Remove the old line with another baseline change.
 
 The baseline check accepts exactly one localhost-only key, so this is the one change that needs a deliberate two-step baseline edit. Build new images afterwards, on the workstation, so new devices get the new key ([DEVICE-SETUP.md](DEVICE-SETUP.md#build-the-image)).
 
-The station CA matters only for enrollment, so rebuild the image to change it: re-run `mgt-station/install.sh` to republish the CA in `/etc/iot-fleet/public/`, then build the image on the workstation ([DEVICE-SETUP.md](DEVICE-SETUP.md#build-the-image)). Enrolled devices are unaffected.
+The station CA matters only for enrollment, so rebuild the image to change it: re-run the station's `install.sh` to republish the CA in `/etc/iot-fleet/public/`, then build the image on the workstation ([DEVICE-SETUP.md](DEVICE-SETUP.md#build-the-image)). Enrolled devices are unaffected.
 
 ### Certificates on the management station
 
@@ -248,7 +248,7 @@ The management station has two CAs of its own and two certificates they sign. Th
 | Roles Anywhere CA (`/etc/iot-fleet/rolesanywhere-ca.pem`) | 10 years | AWS trusts it, as the trust anchor, to vouch for the management station | not needed within its lifetime |
 | Roles Anywhere client certificate (`/var/lib/iot-fleet/rolesanywhere/current/`, `CRED_MODE=rolesanywhere` only) | 365 days | the management station's AWS sign-in | **automatic** |
 
-**How automatic renewal works.** A systemd timer, `iot-fleet-renew-certs.timer`, runs `mgt-station/renew-certs.sh renew` as root once a day. It renews a certificate when fewer than 30 days remain, and does nothing otherwise. Renewal happens entirely on the management station: AWS and the devices trust the CAs, not the individual certificates, so nothing changes in AWS and no administrator credentials are needed.
+**How automatic renewal works.** A systemd timer, `iot-fleet-renew-certs.timer`, runs the station's `renew-certs.sh renew` as root once a day. It renews a certificate when fewer than 30 days remain, and does nothing otherwise. Renewal happens entirely on the management station: AWS and the devices trust the CAs, not the individual certificates, so nothing changes in AWS and no administrator credentials are needed.
 
 - **Roles Anywhere client certificate:** a new private key and certificate are made, then tried against AWS first (`aws sts get-caller-identity` as `iot-fleet`). Only if AWS accepts them does the management station switch to them, in one step. The previous pair is kept. If AWS refuses the new pair or can't be reached, the current pair stays in use and the timer tries again the next day.
 - **Enrollment broker certificate:** reissued, then mosquitto is restarted. It is also reissued straight away when the management station's address (`STATION_HOST`, `STATION_EDGE_IP`) changes.
@@ -276,7 +276,7 @@ journalctl -u iot-fleet-renew-certs.service    # the timer's output
 
 If the management station host is lost:
 1. Restore `/var/lib/iot-fleet` and `/etc/iot-fleet` from backup onto a new management station.
-2. Run `mgt-station/install.sh` again. It also republishes `/etc/iot-fleet/public/`, so existing images keep working with the restored station.
+2. Run the station's `install.sh` again. It also republishes `/etc/iot-fleet/public/`, so existing images keep working with the restored station.
 
 Without a backup, enrolled devices keep running and still accept Greengrass deployments, but nobody can open a shell on them, because the only SSH key they accept is gone. Getting that access back means building new images and re-enrolling every device.
 

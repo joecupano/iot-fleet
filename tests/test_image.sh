@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Edge image inputs and build, on the workstation: the station publishes only its
-# public identity (mgt-station/install.sh); workstation/image.sh pins the Ubuntu
+# public identity (synthetic fixtures here); workstation/image.sh pins the Ubuntu
 # base images and Greengrass per architecture and assembles a bundle per
 # platform; workstation/image/build-image.sh checks it all and applies the
 # baseline into the image root. No network, no loop devices: curl and scp are
@@ -8,7 +8,6 @@
 source "$(dirname "$0")/lib.sh"
 W="$REPO/workstation/image.sh"
 BI="$REPO/workstation/image/build-image.sh"
-SENV="$REPO/tests/fixtures/station.env"
 RPI_IMG=ubuntu-24.04.3-preinstalled-server-arm64+raspi.img.xz
 NUC_IMG=noble-server-cloudimg-amd64.img
 
@@ -60,15 +59,16 @@ ${A}_GREENGRASS_LITE_URL=https://example.invalid/$(deb $a)
 EOF
   done
 }
-# a real station install into a fake root; its public directory is what the workstation fetches
+# the public identity a management station publishes in /etc/iot-fleet/public/,
+# as synthetic fixtures: a CA certificate, an SSH public key, station.conf, and the baseline checksum
 station_public() {
-  export FLEET_SKIP_SYSTEM=1 STATION_ROOT="$T/sroot" FLEET_SYSRUN_LOG="$T/sysrun.log"
-  mkdir -p "$T/sroot/etc/nginx"; : > "$FLEET_SYSRUN_LOG"
-  printf 'root:x:0:\n' > "$T/sroot/etc/group"; printf 'root:x:0:0::/root:/bin/bash\n' > "$T/sroot/etc/passwd"
-  printf 'events {}\nhttp {}\n' > "$T/sroot/etc/nginx/nginx.conf"
-  "$REPO/mgt-station/install.sh" --env "$SENV" > "$T/install.out" 2>&1 || fail "install failed: $(cat "$T/install.out")"
-  unset FLEET_SKIP_SYSTEM STATION_ROOT
-  PUB="$T/sroot/etc/iot-fleet/public"
+  PUB="$T/sroot/etc/iot-fleet/public"; mkdir -p "$PUB" "$T/sroot/ssh"
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout "$T/sroot/ca.key" \
+    -out "$PUB/station-ca.pem" -subj /CN=test-station-ca -days 3650 2>/dev/null
+  ssh-keygen -q -t ed25519 -N '' -f "$T/sroot/ssh/id_ed25519"; cp "$T/sroot/ssh/id_ed25519.pub" "$PUB/station-key.pub"
+  printf 'STATION_HOST=192.0.2.10\n' > "$PUB/station.conf"
+  (cd "$REPO/edge" && sha256sum host-prep.sh) > "$PUB/host-prep.sha256"
+  chmod 755 "$PUB"; chmod 644 "$PUB"/*
 }
 copy_public() { mkdir -p "$1"; cp "$PUB"/* "$1/"; }
 bundle_list() { tar -tf "$1" | LC_ALL=C sort | tr '\n' ' '; }
@@ -86,18 +86,6 @@ signed_release() {   # signed_release <image file>
   echo "image $1" > "$T/web/$1"
   (cd "$T/web" && sha256sum "$1" > SHA256SUMS && echo "0000000000000000000000000000000000000000000000000000000000000000 *other.iso" >> SHA256SUMS)
   gpg --batch --quiet --yes --detach-sign -o "$T/web/SHA256SUMS.gpg" "$T/web/SHA256SUMS"
-}
-
-test_station_publishes_only_public_identity() {
-  img_env; station_public
-  assert_eq "$(stat -c %a "$PUB")" 755
-  assert_eq "$(LC_ALL=C ls "$PUB" | tr '\n' ' ')" "host-prep.sha256 station-ca.pem station-key.pub station.conf "
-  for f in "$PUB"/*; do assert_eq "$(stat -c %a "$f")" 644 "($f)"; done
-  cmp -s "$PUB/station-ca.pem" "$T/sroot/etc/iot-fleet/station-ca.pem" || fail "published CA differs"
-  cmp -s "$PUB/station-key.pub" "$T/sroot/var/lib/iot-fleet/ssh/id_ed25519.pub" || fail "published key differs"
-  grep -qx 'STATION_HOST=192.0.2.10' "$PUB/station.conf"   # the edge IP: devices never use DNS for the station
-  assert_eq "$(cat "$PUB/host-prep.sha256")" "$(cd "$REPO/edge" && sha256sum host-prep.sh)"
-  ! grep -rq "PRIVATE KEY" "$PUB" || fail "private key published"
 }
 
 test_bundle_per_platform_carries_only_its_architecture() {
@@ -292,7 +280,7 @@ test_build_refuses_non_ubuntu_root_and_needs_root_for_images() {
 # (change sets and the device side: tests/test_hostupdate.sh).
 hostupdate_env() {
   img_env; pinned
-  cp -r "$REPO/mgt-station/services" "$T/svc"; export FLEET_SERVICES_DIR="$T/svc"
+  cp -r "$REPO/workstation/services" "$T/svc"; export FLEET_SERVICES_DIR="$T/svc"
   HU="$T/svc/base/components/com.ne2z.platform.HostUpdate"
   export FLEET_SKIP_SYSTEM=1 FLEET_SYSRUN_LOG="$T/sysrun.log" FLEET_DEVICE_STATE="$T/dev" FLEET_REBOOT_FLAG="$T/reboot-required"
 }
@@ -322,9 +310,7 @@ test_image_steps_refuse_to_run_on_the_management_station() {
   run_fail "$BI" --platform rpi --bundle x --prepare-only; assert_contains "$OUT" "not on the management station"
 }
 
-test_iotctl_has_no_image_command() {
-  ! grep -qE '^\s*image\)' "$REPO/mgt-station/iotctl" || fail "iotctl still dispatches 'image'"
-  assert_no_file "$REPO/mgt-station/ops/image.sh"
+test_no_pi_gen_builder() {
   assert_no_file "$REPO/workstation/image/build-pi-gen.sh"
 }
 

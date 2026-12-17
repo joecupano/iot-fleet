@@ -66,7 +66,7 @@ workstation/image.sh pin-base nuc https://cloud-images.ubuntu.com/releases/noble
 workstation/image.sh pin-greengrass --arch arm64 2.7.0 https://github.com/aws-greengrass/aws-greengrass-lite/releases/download/v2.7.0/aws-greengrass-lite-deb-arm64.zip bcf9906a697bf102e22aad6fa7ea21f4e2dc8918c70012a1bbc9e1e98c5d6e35
 workstation/image.sh pin-greengrass --arch amd64 2.7.0 https://github.com/aws-greengrass/aws-greengrass-lite/releases/download/v2.7.0/aws-greengrass-lite-deb-x86-64.zip 5932bcdad632b1e1bf4dab95aae766ed15f82d9acb8dcbe842fc4101fff682e6
 workstation/image.sh hostupdate-artifact               # the same nucleus lite pins, for host updates (HostUpdate component)
-git add workstation/image/base-images.lock workstation/image/greengrass/artifacts.lock mgt-station/services/base/components/com.ne2z.platform.HostUpdate/nucleus-*.zip && git commit -m "Pin edge image inputs"
+git add workstation/image/base-images.lock workstation/image/greengrass/artifacts.lock workstation/services/base/components/com.ne2z.platform.HostUpdate/nucleus-*.zip && git commit -m "Pin edge image inputs"
 ```
 
 `pin-base` checks the release's signed `SHA256SUMS` against Ubuntu's keyring.
@@ -98,7 +98,7 @@ workstation/hostupdate.sh states add arm64 build/image/edge-rpi-<date>-<baseline
 workstation/hostupdate.sh states add amd64 build/image/edge-nuc-<date>-<baseline>.dpkg-status
 workstation/image.sh hostupdate-artifact
 workstation/hostupdate.sh build --snapshot 20261208T000000Z       # updates since the images were built
-git add mgt-station/services/base/components/com.ne2z.platform.HostUpdate && git commit -m "HostUpdate artifacts"
+git add workstation/services/base/components/com.ne2z.platform.HostUpdate && git commit -m "HostUpdate artifacts"
 ```
 
 Then have the management station's clone updated and `install.sh` re-run ([DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md#update-the-management-stations-code)).

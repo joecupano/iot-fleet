@@ -13,7 +13,7 @@
 # and stops on anything that does not match TOKEN_RE, so check here, before the
 # device boots with no screen.
 
-# Must match TOKEN_RE in mgt-station/lib/enrollsvc.py and in the first-boot agent in
+# Must match the token format the management station issues and the first-boot agent in
 # edge/host-prep.sh (tests/test_tokencard.sh checks this).
 TOKEN_RE='^[0-9a-f]{16}\.[A-Za-z0-9_-]{43}$'
 TOKEN_FILE=iot-enroll.token

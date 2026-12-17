@@ -29,7 +29,7 @@
 #       records the resulting states. Then bump the component's
 #       ComponentVersion, commit, update the station and release Base.
 #
-# States: mgt-station/services/base/components/com.ne2z.platform.HostUpdate/
+# States: workstation/services/base/components/com.ne2z.platform.HostUpdate/
 # states/<aarch64|x86_64>/<sha256>.status.xz (dpkg status files; the sha256 is
 # host-prep.sh package-state --sha of it). Commit them with the change set.
 # Uses a private apt configuration under build/; needs apt, dpkg-deb, xz,

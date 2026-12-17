@@ -5,7 +5,6 @@
 source "$(dirname "$0")/lib.sh"
 
 B="$REPO/workstation/components/build-artifact.sh"
-FL="$REPO/mgt-station/lib/fleetlib.py"
 
 # elf <machine number> <file>: a bare ELF64 header (62 = x86-64, 183 = AArch64)
 elf() { python3 -I -c 'import struct,sys
@@ -165,17 +164,6 @@ Manifests:
     Artifacts:
       - URI: s3://ART_BUCKET/com.ne2z.demo.Tool/1.0.0/$3
 EOF
-}
-
-test_check_recipe_allows_only_aarch64_and_amd64_manifests() {
-  recipe "$T/r1" amd64 tool-x86_64.zip
-  run_ok python3 -I "$FL" check-recipe --dir "$T/r1" --component com.ne2z.demo.Tool --version 1.0.0
-  recipe "$T/r2" x86_64 tool-x86_64.zip
-  run_fail python3 -I "$FL" check-recipe --dir "$T/r2" --component com.ne2z.demo.Tool --version 1.0.0
-  assert_contains "$OUT" "manifest architecture 'x86_64' is not one of aarch64, amd64"
-  recipe "$T/r3" amd64 tool-aarch64.zip
-  run_fail python3 -I "$FL" check-recipe --dir "$T/r3" --component com.ne2z.demo.Tool --version 1.0.0
-  assert_contains "$OUT" "amd64 manifest ships tool-aarch64.zip (built for aarch64)"
 }
 
 run_tests

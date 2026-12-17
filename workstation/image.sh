@@ -31,7 +31,7 @@
 #
 #   workstation/image.sh hostupdate-artifact
 #       Write nucleus-aarch64.zip and nucleus-x86_64.zip into the HostUpdate
-#       component (mgt-station/services/base/components/com.ne2z.platform.HostUpdate)
+#       component (workstation/services/base/components/com.ne2z.platform.HostUpdate)
 #       from the same Greengrass pin the images use: running devices receive
 #       the package with the next Base release. Commit them.
 #

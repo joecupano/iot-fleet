@@ -15,7 +15,7 @@
 #       <ZIP>-aarch64.zip and <ZIP>-x86_64.zip (bin/, lib/, share/, build-info)
 #       plus <ZIP>-<arch>.build-info into the component directory. Commit them.
 #
-# artifact.lock (in mgt-station/services/<service>/components/<component>/):
+# artifact.lock (in workstation/services/<service>/components/<component>/):
 #   TOP=<packages to bundle>   BIN=<programs from usr/bin>   ZIP=<zip base name>
 #   ARM64=<pkg=version ...>    AMD64=<pkg=version ...>        (written by lock)
 #
