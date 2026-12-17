@@ -1,4 +1,6 @@
-# IoT Fleet
+# IoT Fleet: administrator workstation
+
+> **This branch (`administrator`)** covers the administrator workstation and the tools that build images for the edge devices: image builds, package change sets (HostUpdate), component artifacts and enrollment tokens. The AWS setup and the management station are the `management-station` branch; together the two branches are the whole fleet-management solution. The management station code under `mgt-station/` is kept here read-only, because the workstation tests install from it.
 
 A fleet of edge devices managed with **AWS IoT Greengrass nucleus lite**.
 - **Application-neutral:** this branch covers only the secure onboarding and lifecycle management of the edge devices: enrollment, identity and certificates, release rings, host updates, remote actions, shell access and retirement. It carries no application, and devices have no data path to S3.
@@ -74,20 +76,17 @@ flowchart LR
 
 | I want to… | Read |
 |---|---|
-| Set everything up for the first time, step by step (Step 1.1 to 5.2): my workstation, the AWS console, the AWS resources and the management station | [docs/FIRST-TIME-SETUP.md](docs/FIRST-TIME-SETUP.md) |
-| Get just the setup steps for the workstation, the management station and the device images, without the explanations | [docs/QUICK-START.md](docs/QUICK-START.md) |
+| Set up my workstation and build the Pi and NUC images | [docs/WORKSTATION-SETUP.md](docs/WORKSTATION-SETUP.md) |
+| Build the images, write them and the tokens to devices, and enroll a device | [docs/DEVICE-SETUP.md](docs/DEVICE-SETUP.md) |
+| Add a workstation to an existing deployment, or replace one | [docs/ADD-WORKSTATION.md](docs/ADD-WORKSTATION.md) |
 | Understand the security model: keys, certificates, AWS roles and who trusts whom | [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md) |
-| See exactly how the project uses PKI: CAs, certificate profiles, trust anchors, enrollment binding, renewal and revocation (for readers who know PKI) | [docs/CREDENTIAL.md](docs/CREDENTIAL.md) |
-| Build the Pi and NUC images and add a new device to the fleet | [docs/DEVICE-SETUP.md](docs/DEVICE-SETUP.md) |
-| Look after running devices and the management station: shell access, host updates, device actions, certificates, retirement, administrators, updates, backup | [docs/DEVICE-MANAGEMENT.md](docs/DEVICE-MANAGEMENT.md) |
-| Release the platform components with Greengrass, stage them through the rings, roll back | [docs/RELEASE-MANAGEMENT.md](docs/RELEASE-MANAGEMENT.md) |
+| See how the project uses PKI | [docs/CREDENTIAL.md](docs/CREDENTIAL.md) |
+| Look after running devices: host updates, device actions, certificates, retirement | [docs/DEVICE-MANAGEMENT.md](docs/DEVICE-MANAGEMENT.md) |
+| Release platform components and stage them through the rings | [docs/RELEASE-MANAGEMENT.md](docs/RELEASE-MANAGEMENT.md) |
 | Change the code and test it | [docs/TESTING.md](docs/TESTING.md) |
-| Add a workstation or another administrator to an existing deployment, or replace a workstation | [docs/ADD-WORKSTATION.md](docs/ADD-WORKSTATION.md) |
-| Wipe a lab installation (AWS, workstation, management station, devices) to start again from scratch | [docs/LAB-SETUP.md](docs/LAB-SETUP.md) |
-| Look up the AWS documentation behind each service the project uses | [docs/AWS-REFERENCES.md](docs/AWS-REFERENCES.md) |
 | Fix an error during setup | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) |
 
-New to the project? Start with [docs/FIRST-TIME-SETUP.md](docs/FIRST-TIME-SETUP.md) and follow it in order. It ends by pointing you to device setup and your first release.
+New here? Start with [docs/WORKSTATION-SETUP.md](docs/WORKSTATION-SETUP.md).
 
 ## Repository layout
 
@@ -96,17 +95,15 @@ Each top-level folder holds what runs in one place. `mgt-station/install.sh` cop
 ```
 iot-fleet/
 ├── workstation/                     # ADMINISTRATOR WORKSTATION (runs from the checkout; never installed elsewhere)
-│   ├── 1_install_aws-cli.sh … 9_create_access-controls.sh
-│   │                                #   AWS setup in the fleet account, in order (your SSO login)
-│   ├── setup-org.sh                 #   Organization setup in the management account: permission sets, SCP, org trail, alerts
+│   ├── 1_install_aws-cli.sh, 2_configure_credentials.sh   # AWS CLI and SSO sign-in
 │   ├── image.sh                     #   Greengrass pin, image bundle (station's public identity + edge/host-prep.sh)
 │   ├── hostupdate.sh                #   package change sets for HostUpdate (packages to add, upgrade or remove)
 │   ├── write-token.sh, write-tokens.sh   # enrollment tokens onto Pi boot partitions, NUC EFI partitions or IOT-TOKEN sticks
 │   ├── image/                       #   base-images.lock, greengrass/artifacts.lock, build-image.sh
 │   ├── components/build-artifact.sh #   self-contained per-architecture component artifacts from pinned Ubuntu packages
-│   ├── lib/                         #   access.sh, tokencard.sh; copies of common.sh, fleetlib.py, policy.sh
+│   ├── lib/                         #   tokencard.sh; copies of common.sh, fleetlib.py, policy.sh
 │   └── env.sh, build/, iam/ ...     #   generated by the steps (not committed)
-├── mgt-station/                     # MANAGEMENT STATION (installed as /opt/iot-fleet)
+├── mgt-station/                     # MANAGEMENT STATION (the management-station branch; read-only reference here)
 │   ├── install.sh                   #   installs/updates the station (root)
 │   ├── iotctl                       #   the administration command (runs as iot-fleet)
 │   ├── renew-certs.sh               #   issues and renews the station's certificates (root; daily timer)

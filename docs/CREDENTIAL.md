@@ -45,7 +45,7 @@ flowchart LR
 |---|---|---|---|
 | Station CA certificate | each device, `/etc/iot-fleet/station-ca.pem` | built into the image from the station's `/etc/iot-fleet/public/` ([DEVICE-SETUP.md](DEVICE-SETUP.md#build-the-image)) | `workstation/image.sh bundle` checks it is a single PEM certificate. Image builders should compare the fingerprint `bundle` prints with the station's |
 | Amazon Root CA 1 | each device, Greengrass `rootCaPath` | downloaded when Greengrass is pinned | SHA-256 fingerprint hard-coded in `workstation/image.sh`, file hash recorded in `artifacts.lock`, re-checked by `host-prep.sh check` |
-| Roles Anywhere CA certificate | AWS, trust anchor `iot-fleet-station` | `workstation/8_create_station-role.sh rolesanywhere ca.pem` | the script checks it is a CA certificate. `install.sh` and Step 3.9 (or Step 4.5) both print its SHA-256 fingerprint so you can compare them |
+| Roles Anywhere CA certificate | AWS, trust anchor `iot-fleet-station` | `aws/8_create_station-role.sh rolesanywhere ca.pem` (`management-station` branch) | the script checks it is a CA certificate. `install.sh` and Step 3.9 (or Step 4.5) both print its SHA-256 fingerprint so you can compare them |
 | Station SSH public key | each device, `~iot-admin/.ssh/authorized_keys` | built into the image | exactly one line, `from="127.0.0.1,::1"` plus no-forwarding options, enforced by `host-prep.sh check` |
 | Device SSH host keys | station, `/var/lib/iot-fleet/ssh/known_hosts` with `HostKeyAlias=<thing>` | taken from the enrollment request when the device is approved | `StrictHostKeyChecking=yes` and a fixed `UserKnownHostsFile`; no trust on first use |
 
@@ -117,7 +117,7 @@ All station renewals and failures are written to `/var/log/iot-fleet/audit.log` 
 - **Online CA keys, separated by Unix permissions.** Both station CA keys live on the station in `/etc/iot-fleet/private` (root, 0700). The `iot-fleet` service account, which runs every `iotctl` command and holds all other secrets, **cannot read them**. Signing happens only in `renew-certs.sh`, as root, through the timer or one exact sudo rule.
 - **No HSM or TPM.** Keys are software keys on disk. Back up `/etc/iot-fleet/private` encrypted ([DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md#backup-and-recovery)). Without the station CA key, new images can't match the existing CA; without the Roles Anywhere CA key, AWS trust has to be set up again.
 - **Device keys never leave the device**, including during rotation: the pending key stays in `/var/lib/iot-fleet-device/rotation/` (0700) until it is activated or destroyed.
-- **People hold no keys.** Administrators act through `iotctl`. People's AWS access is short-lived Identity Center sessions with MFA. Members of `IoTFleetAdmins` hold `AdministratorAccess` on the fleet account as a standing assignment, tracked by an alert for every session. Operators get `IoTFleetReadOnly`, and a small group gets `IoTFleetBreakGlass`, which can only stop things. Assignment changes, Organization policy changes, elevated sessions and root activity send alert emails ([FIRST-TIME-SETUP.md, Part 5](FIRST-TIME-SETUP.md#part-5-track-administrator-access)).
+- **People hold no keys.** Administrators act through `iotctl`. People's AWS access is short-lived Identity Center sessions with MFA. Members of `IoTFleetAdmins` hold `AdministratorAccess` on the fleet account as a standing assignment, tracked by an alert for every session. Operators get `IoTFleetReadOnly`, and a small group gets `IoTFleetBreakGlass`, which can only stop things. Assignment changes, Organization policy changes, elevated sessions and root activity send alert emails (FIRST-TIME-SETUP.md, Part 5 (`management-station` branch docs)).
 
 ## Design limits and known gaps
 
@@ -135,4 +135,3 @@ All station renewals and failures are written to `/var/log/iot-fleet/audit.log` 
 - [SECURITY-MODEL.md](SECURITY-MODEL.md): an introduction to the same model, for readers new to PKI
 - [DEVICE-SETUP.md](DEVICE-SETUP.md): the image build and the enrollment steps
 - [DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md): rotation, revocation, station certificates, backup
-- [AWS-REFERENCES.md](AWS-REFERENCES.md): AWS documentation for IoT certificates, Roles Anywhere and the credentials provider

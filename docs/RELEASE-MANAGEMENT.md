@@ -52,7 +52,7 @@ Greengrass nucleus lite itself is not a deployable component: it cannot replace 
 
 ## Your first release
 
-Do this once, after [first-time setup](FIRST-TIME-SETUP.md). It can come before or after you enroll your first device ([DEVICE-SETUP.md](DEVICE-SETUP.md)); a device enrolled before any deployment exists simply waits for its ring's deployment.
+Do this once, after the management station and AWS setup. It can come before or after you enroll your first device ([DEVICE-SETUP.md](DEVICE-SETUP.md)); a device enrolled before any deployment exists simply waits for its ring's deployment.
 
 HostUpdate needs its artifacts first, built on the workstation and committed ([DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md#package-change-sets)): `workstation/image.sh hostupdate-artifact` (after `pin-greengrass`), `workstation/hostupdate.sh states add` for each image you built, and a first change set, `workstation/hostupdate.sh build --snapshot <recent time>`. Then, on the station:
 

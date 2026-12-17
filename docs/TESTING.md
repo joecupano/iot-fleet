@@ -31,9 +31,7 @@ This runs, without AWS, network or device:
 | `tests/test_jobs.sh` | `iotctl device` and `mgt-station/lib/jobs.sh`: job IDs and targets, ring rollout and abort settings, confirmations and production approval, waiting, cancel, AWS errors not mistaken for a missing job |
 | `tests/test_jobs_agent.py` | the device's `iot-jobs-agent` against fake MQTT messages: only `iotfleet-` jobs, unknown actions REJECTED, each job once, reboot completed across a boot ID change, rotation actions |
 | `tests/check_doc_links.py` | every relative link in `README.md` and `docs/*.md` points at an existing file, and every `#anchor` at a heading in it, so renumbering or renaming a step can't leave a dead link |
-| `tests/test_access.sh` | Step 3.10: fleet-account trail (organization trail reused), alert topics and rules; refuses the management account or an account outside an Organization |
-| `tests/test_org.sh` | `workstation/setup-org.sh`: every call through the `fleet-org` profile (and none through `fleet` with `--fleet-account`); account checks (management account, active fleet member); permission sets assigned to groups on the fleet account (never users, never the administrator set, never the management account); the SCP created from the rendered file and attached to the fleet account only; organization trail; management-account alerts; stops before any change if a console group is missing |
-| `tests/test_layout.sh` | repository layout: the copied shared files are identical (`common.sh`, `fleetlib.py`, `policy.sh`, `host-prep.sh`); `mgt-station/` installs and runs with nothing else from the clone, and a re-install removes stale files; `workstation/` runs with only `edge/` and `mgt-station/services/` beside it; Step 3.9 reads a relative CA path from where you ran it |
+| `tests/test_layout.sh` | repository layout: the copied shared files are identical (`common.sh`, `fleetlib.py`, `policy.sh`, `host-prep.sh`); `mgt-station/` installs and runs with nothing else from the clone, and a re-install removes stale files; `workstation/` runs with only `edge/` and `mgt-station/services/` beside it |
 | `tests/test_station.sh` | management station install, rendered gateway (DNS and NTP; SNI pass-through to the AWS endpoints and only the fleet's buckets plus `DEVICE_EXTRA_BUCKETS`, path-style S3 refused; no Ubuntu names, no apt cache; devices told the station by IP), `iotctl` identity and audit |
 | `tests/test_certs.sh` | management station certificates: renewal, the try-before-switch step, root-only CA keys, migration from the older layout |
 | `tests/test_lifecycle.sh` | rotation over faked IoT Jobs (CSR job, certificate job, resume after an offline device, finalize and rollback jobs), retire |
@@ -44,12 +42,12 @@ This runs, without AWS, network or device:
 
 ## Sandbox acceptance sequence (one Pi and one NUC)
 
-Run this only when an AWS sandbox account, a sandbox management station and two test devices (a Pi and a NUC) are explicitly available for changes. To reset the sandbox afterwards, see [LAB-SETUP.md](LAB-SETUP.md).
+Run this only when an AWS sandbox account, a sandbox management station and two test devices (a Pi and a NUC) are explicitly available for changes. To reset the sandbox afterwards, see the lab reset guide (`management-station` branch).
 - Use synthetic callsigns.
 - Record results without secrets: no tokens, keys or account IDs. Certificate IDs may be truncated.
 
 **Setup:**
-1. [First-time setup](FIRST-TIME-SETUP.md) Parts 2 and 3 (Steps 2.1 to 3.10) in a sandbox Organization: its management account, and a fleet member account.
+1. First-time setup (`management-station` branch) Parts 2 and 3 (Steps 2.1 to 3.10) in a sandbox Organization: its management account, and a fleet member account.
 2. First-time setup Part 4: install the management station and run `iotctl endpoints`. Add one administrator, `alice`. Create a second account, `bob`, but do not add it to `iot-management`.
 3. Build both images ([DEVICE-SETUP.md](DEVICE-SETUP.md)): device A is a Raspberry Pi (rpi image), device B a NUC (nuc image, token on an `IOT-TOKEN` stick).
 4. On the workstation: pin Greengrass; record both images' package states (`workstation/hostupdate.sh states add arm64 build/image/<rpi image>.dpkg-status`, `states add amd64 build/image/<nuc image>.dpkg-status`); `workstation/image.sh hostupdate-artifact`; `workstation/hostupdate.sh build --snapshot <the images' snapshot>` (a change set with nothing to change); commit and update the station. `iotctl release prepare base p1`, `iotctl release publish-release base p1`.
@@ -113,15 +111,6 @@ These are implemented to the documentation available, but only a sandbox can pro
    - `host-prep.sh apply --image` passes its final check in the chroot (arm64 under qemu-user-static); purging snapd and cloud-init inside the chroot leaves no seeded snaps or cloud-init state
    - installing `linux-generic` in the NUC cloud image's chroot updates GRUB, and the image boots on an N100 with UEFI (Secure Boot on and off)
    - the Pi image boots on a Pi 4 and a Pi 5; the root filesystem grows to the card on first boot
-8. **Access controls (`workstation/setup-org.sh`, Step 3.10):**
-   - the organization trail covers the fleet account for EventBridge: a member account's EventBridge receives `AWS API Call via CloudTrail` events with only the organization trail logging, and `describe-trails` in the member lists it with `IsOrganizationTrail` true (Step 3.10 relies on both)
-   - `create-trail --is-organization-trail` works after `enable-aws-service-access` for CloudTrail, with the bucket policy's `AWSLogs/<org id>/` prefix
-   - each alert fires in the region it's created for: Identity Center changes (Identity Center region), Organizations changes (`us-east-1`), `AssumeRoleWithSAML` for administrator or break-glass sessions, and root activity and console sign-ins (`us-east-1`)
-   - Identity Center changes made from the management account (assignments, permission sets, group membership) raise `iot-fleet-access-identity-center`
-   - the SCP: `aws:PrincipalArn` with `ArnNotLike` matches `IoTFleetStationRole` for both credential modes (instance profile and Roles Anywhere sessions), and the `AWSReservedSSO_AdministratorAccess_*` pattern matches Identity Center's role path
-   - the `wildcard` role-ARN pattern matches the actual `AWSReservedSSO_…` role ARN, including its region path segment
-   - the alert email template renders as intended
-   - the console pages operators use work with `IoTFleetReadOnly`, and the break-glass actions work with `IoTFleetBreakGlass` (the console may call actions the policies don't list)
 9. **Firewall:** the nftables ruleset loads early (`iot-firewall.service`), first boot works with the station named only by IP (no DNS exception: nothing resolves before the station's dnsmasq), and `/etc/resolv.conf` stays a plain file naming only the station (systemd-resolved is masked).
 10. **Updates pushed through AWS, on a Pi and on a NUC:**
    - `iot-jobs-agent` connects as `<thing>#jobs` alongside nucleus lite (same certificate, no disconnects of either client), and nucleus lite ignores `iotfleet-` jobs in the default namespace (it uses only `namespace-aws-gg-deployment`)
