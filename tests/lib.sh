@@ -4,6 +4,10 @@
 # `aws` on PATH, and synthetic environment values (tests/fixtures/env.sh).
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Tests run the station's code from the checkout, where install.sh has not placed the
+# device baseline in the HostUpdate component. Place it the same way (untracked, ignored).
+HP_COMPONENT="mgt-station/services/base/components/com.ne2z.platform.HostUpdate/host-prep.sh"
+cmp -s "$REPO/edge/host-prep.sh" "$REPO/$HP_COMPONENT" 2>/dev/null || install -m 0755 "$REPO/edge/host-prep.sh" "$REPO/$HP_COMPONENT"
 PASS=0; FAIL=0; FAILED=()
 
 setup() {

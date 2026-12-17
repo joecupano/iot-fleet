@@ -21,7 +21,7 @@ done
 step "python compile"
 T0="$(mktemp -d)"; bash edge/host-prep.sh show-file iot-firstboot > "$T0/iot_firstboot.py"
 bash edge/host-prep.sh show-file iot-jobs-agent > "$T0/iot_jobs_agent.py"
-python3 -I -m py_compile mgt-station/lib/fleetlib.py mgt-station/lib/enrollsvc.py mgt-station/lib/stationlib.py \
+python3 -I -m py_compile shared/lib/fleetlib.py workstation/lib/adminfleet.py mgt-station/lib/stationfleet.py mgt-station/lib/enrollsvc.py mgt-station/lib/stationlib.py \
   tests/fakes/aws tests/test_enrollsvc.py tests/test_jobs_agent.py "$T0/iot_firstboot.py" "$T0/iot_jobs_agent.py" && echo ok || rc=1
 rm -rf "$T0"
 find "$REPO" -name __pycache__ -prune -exec rm -rf {} + 2>/dev/null
@@ -34,9 +34,9 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
   export FAKE_AWS_LOG="$T/aws.log" FAKE_AWS_STATE="$T/fake"
   mkdir -p "$T/releases/base"
   printf 'SERVICE=Base\nRELEASE=r1\nCOMPONENT=aws.greengrass.SecureTunneling=2.0.1\nCOMPONENT=aws.greengrass.SystemLogForwarder=1.0.3\nCOMPONENT=com.ne2z.platform.HostUpdate=1.0.0\n' > "$T/releases/base/r1.env"
-  for ring in $(python3 -I mgt-station/lib/fleetlib.py rings --services mgt-station/services); do mgt-station/ops/release.sh render "$ring" r1 >/dev/null; done
+  for ring in $(python3 -I mgt-station/lib/stationfleet.py rings --services mgt-station/services); do mgt-station/ops/release.sh render "$ring" r1 >/dev/null; done
   mgt-station/ops/policy.sh render --out "$T/policies" >/dev/null 2>&1
-  (set -a; . "$REPO/tests/fixtures/env.sh"; python3 -I mgt-station/lib/fleetlib.py render-policy station --out "$T/policies/station.json")
+  (set -a; . "$REPO/tests/fixtures/env.sh"; python3 -I workstation/lib/adminfleet.py render-policy station --out "$T/policies/station.json")
   for f in "$T"/build/*.json "$T"/policies/*.json; do python3 -I -m json.tool "$f" >/dev/null; echo "  valid: $(basename "$f")"; done
   [ ! -s "$T/aws.log" ] || { echo "rendering called AWS"; exit 1; }
   for k in mosquitto mosquitto-acl nginx dnsmasq chrony sudoers aws-config enrolld-unit renew-unit renew-timer edge-station-conf; do

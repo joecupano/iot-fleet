@@ -103,6 +103,16 @@ rm -rf "$ROOT$FLEET"; install -d -m 0755 "$ROOT$FLEET"
     [ -f "$SRC/$f" ] || continue
     install -D -m "$( [ -x "$SRC/$f" ] && echo 0755 || echo 0644 )" "$SRC/$f" "$ROOT$FLEET/$f"
   done
+# The device baseline has one source, edge/host-prep.sh. The HostUpdate component ships
+# it to running devices, so the station gets it here, never from a copy in the repository.
+[ -f "$SRC/../edge/host-prep.sh" ] || die "edge/host-prep.sh is missing next to mgt-station/ in the repository checkout"
+install -D -m 0755 "$SRC/../edge/host-prep.sh" "$ROOT$FLEET/services/base/components/com.ne2z.platform.HostUpdate/host-prep.sh"
+# shared/ holds the code the workstation and the station both use. Only its lib/ comes along.
+[ -d "$SRC/../shared/lib" ] || die "shared/lib is missing next to mgt-station/ in the repository checkout"
+( cd "$SRC/../shared" && find lib -type f -printf '%P\0' ) |
+  while IFS= read -r -d '' f; do
+    install -D -m "$( [ -x "$SRC/../shared/lib/$f" ] && echo 0755 || echo 0644 )" "$SRC/../shared/lib/$f" "$ROOT$FLEET/shared/lib/$f"
+  done
 own -R root:root "$ROOT$FLEET"
 
 # ---- state, logs, config
@@ -193,7 +203,7 @@ no_link "$PUB"; install -d -m 0755 "$PUB"
 install -m 0644 "$ROOT$ETC/station-ca.pem" "$PUB/station-ca.pem"
 install -m 0644 "$ROOT$STATE/ssh/id_ed25519.pub" "$PUB/station-key.pub"
 render edge-station-conf "$PUB/station.conf" 0644
-(cd "$SRC/services/base/components/com.ne2z.platform.HostUpdate" && sha256sum host-prep.sh) > "$PUB/host-prep.sha256.tmp" && chmod 0644 "$PUB/host-prep.sha256.tmp" \
+(cd "$ROOT$FLEET/services/base/components/com.ne2z.platform.HostUpdate" && sha256sum host-prep.sh) > "$PUB/host-prep.sha256.tmp" && chmod 0644 "$PUB/host-prep.sha256.tmp" \
   && mv -f "$PUB/host-prep.sha256.tmp" "$PUB/host-prep.sha256"
 own -R root:root "$PUB"
 

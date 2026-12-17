@@ -23,5 +23,8 @@ releases/*.canary-ok
 /station.env
 /mgt-station/station.env
 
+# Placed by mgt-station/install.sh (and the test harness) from edge/host-prep.sh
+/mgt-station/services/base/components/com.ne2z.platform.HostUpdate/host-prep.sh
+
 # Python bytecode
 __pycache__/

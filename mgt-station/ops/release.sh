@@ -142,7 +142,18 @@ cmd_publish() {
   state="$(aws_maybe greengrassv2 describe-component --arn "$arn" --query status.componentState --output text)" && rc=0 || rc=$?
   case "$rc" in
     0) [ "$state" = DEPLOYABLE ] || die "$c $v is registered but in state $state"
-       log "$c $v already registered (DEPLOYABLE); artifacts left untouched"; return 0 ;;
+       # A registered version is immutable, so publishing again must not hide a change: if what is
+       # installed here differs from what was uploaded (an edited baseline or change set whose
+       # version was not bumped), nothing would ever reach the devices. Refuse instead.
+       local f2 sha2 remote2 rc2 stale=""
+       for f2 in $files; do
+         sha2="$(sha256_file "$d/$f2")"
+         remote2="$(aws_maybe s3api head-object --bucket "$ART_BUCKET" --key "$c/$v/$f2" --query 'Metadata.sha256' --output text)" && rc2=0 || rc2=$?
+         [ "$rc2" -eq 0 ] || [ "$rc2" -eq 3 ] || exit 1
+         { [ "$rc2" -eq 0 ] && [ "$remote2" = "$sha2" ]; } || stale+=" $f2"
+       done
+       [ -z "$stale" ] || die "$c $v is already registered, but this station's$stale differ from what was uploaded. Published versions never change: bump the component's version in its recipe.yaml (and, for the host baseline, run mgt-station/install.sh after editing edge/host-prep.sh), then publish again."
+       log "$c $v already registered (DEPLOYABLE), artifacts match; nothing to do"; return 0 ;;
     3) ;;
     *) exit 1 ;;
   esac

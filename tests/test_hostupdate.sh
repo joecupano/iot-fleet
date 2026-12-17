@@ -248,7 +248,7 @@ PY
   [ ! -s "$T/apt/log" ] && [ ! -s "$T/sysrun.log" ] || fail "changed the host before validating its inputs"
   # the recipe passes the publish check once both change sets and nucleus zips exist
   cp "$HU/nucleus-aarch64.zip" "$HU/nucleus-x86_64.zip"
-  run_ok python3 -I "$REPO/mgt-station/lib/fleetlib.py" check-recipe --dir "$HU" --component com.ne2z.platform.HostUpdate --version 1.0.0
+  run_ok python3 -I "$REPO/mgt-station/lib/stationfleet.py" check-recipe --dir "$HU" --component com.ne2z.platform.HostUpdate --version 1.0.0
 }
 
 run_tests

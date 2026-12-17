@@ -330,7 +330,7 @@ test_component_recipes_never_run_as_root() {
   printf 'SERVICE=Example\nDESCRIPTION=Example fixture service\nCOMPONENT_PREFIX=com.ne2z.example.\nCOMPONENTS=com.ne2z.example.Tool\n' > "$svc/example/service.conf"
   printf 'ComponentName: com.ne2z.example.Tool\nComponentVersion: "1.0.0"\nRequiresPrivilege: true\n' > "$svc/example/components/com.ne2z.example.Tool/recipe.yaml"
   cp "$svc/base/deployment.template.json" "$svc/example/deployment.template.json"
-  run_fail python3 -I "$REPO/mgt-station/lib/fleetlib.py" services --services "$svc"
+  run_fail python3 -I "$REPO/mgt-station/lib/stationfleet.py" services --services "$svc"
   assert_contains "$OUT" "only Base platform components may run as root"
 }
 

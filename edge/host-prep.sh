@@ -3,11 +3,10 @@
 # 24.04 LTS Server): everything a device needs from the OS, in one file (one
 # sha256), so component recipes never run as root. Service-neutral: services
 # arrive as Greengrass components with self-contained artifacts.
-# Identical copies: edge/host-prep.sh (built into images by workstation/) and
-# mgt-station/services/base/components/com.ne2z.platform.HostUpdate/host-prep.sh
-# (what the HostUpdate component applies to running devices; the station also
-# publishes its sha256 for the image bundle check). tests/test_layout.sh checks
-# they match.
+# The only copy in the repository: built into images by workstation/image.sh, and
+# placed into the HostUpdate component by mgt-station/install.sh (what the component
+# applies to running devices; the station also publishes its sha256 for the image
+# bundle check).
 #
 #   sudo bash host-prep.sh check
 #       NON-MUTATING. One line per difference from the baseline; exit 1 on drift.

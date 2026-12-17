@@ -4,7 +4,7 @@
 #
 # A release belongs to one service: releases/<svc>/<rel>.env pins every
 # component of that service (COMPONENT=<name>=<version>) and its config values
-# (CONFIG_<VAR>=). lib/fleetlib.py reads it directly, never the shell, so no
+# (CONFIG_<VAR>=). shared/lib/fleetlib.py reads it directly, never the shell, so no
 # value of one release can leak into another rendered in the same shell.
 
 releases_dir() { local d="$FLEET_STATE_DIR/releases"; mkdir -p "$d"; printf '%s' "$d"; }

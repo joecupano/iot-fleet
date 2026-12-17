@@ -322,12 +322,41 @@ test_publish_only_the_fleets_own_components() {
 
 test_publish_rerun_never_overwrites_registered_artifacts() {
   registry_with_example
-  rules <<'EOF2'
-[{"match": ["describe-component", "com.ne2z.example.Tool:versions:2.0.0"], "stdout": "DEPLOYABLE"}]
+  # the one artifact is already uploaded with the same content: nothing to do
+  rules <<EOF2
+[
+ {"match": ["describe-component", "com.ne2z.example.Tool:versions:2.0.0"], "stdout": "DEPLOYABLE"},
+ {"match": ["head-object"], "stdout": "$(printf x | sha256sum | cut -c1-64)"}
+]
 EOF2
   run_ok "$R" publish com.ne2z.example.Tool 2.0.0
   assert_aws_count put-object 0
   assert_aws_count create-component-version 0
+}
+
+# An edited artifact under an already registered version would never reach the devices: refuse.
+test_publish_refuses_changed_artifact_under_a_registered_version() {
+  registry_with_example
+  rules <<EOF2
+[
+ {"match": ["describe-component", "com.ne2z.example.Tool:versions:2.0.0"], "stdout": "DEPLOYABLE"},
+ {"match": ["head-object"], "stdout": "0000000000000000000000000000000000000000000000000000000000000000"}
+]
+EOF2
+  run_fail "$R" publish com.ne2z.example.Tool 2.0.0
+  assert_contains "$OUT" "already registered, but this station's"
+  assert_contains "$OUT" "bump the component's version"
+  assert_aws_count put-object 0
+  assert_aws_count create-component-version 0
+  # the same when the artifact was never uploaded
+  rules <<EOF2
+[
+ {"match": ["describe-component", "com.ne2z.example.Tool:versions:2.0.0"], "stdout": "DEPLOYABLE"},
+ {"match": ["head-object"], "stderr": "Not Found (404)", "exit": 254}
+]
+EOF2
+  run_fail "$R" publish com.ne2z.example.Tool 2.0.0
+  assert_contains "$OUT" "already registered, but this station's"
 }
 
 test_publish_refuses_different_unregistered_artifact() {

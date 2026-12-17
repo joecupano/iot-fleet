@@ -82,7 +82,7 @@ iotctl release verify-canary base p1 edge-rpi-1a2b3c4d
 
 ## Releasing a new version
 
-1. **Change the component.** Bump `ComponentVersion` and the artifact `URI`s together. Published versions are immutable; `publish` never overwrites a registered version's artifacts. Changes to the device baseline itself go through `edge/host-prep.sh` and a new HostUpdate version.
+1. **Change the component.** Bump `ComponentVersion` and the artifact `URI`s together. Published versions are immutable; `publish` never overwrites a registered version's artifacts. If a registered version's artifacts here differ from what was uploaded (an edited file with no version bump, or `mgt-station/install.sh` not re-run after editing `edge/host-prep.sh`), `publish` refuses and tells you to bump the version. Changes to the device baseline itself go through `edge/host-prep.sh` and a new HostUpdate version.
 2. **Prepare and publish:** `iotctl release prepare base p2`, then `iotctl release publish-release base p2`.
 3. **Canary:** `iotctl release deploy Base-Canary p2` ◀ APPROVAL POINT.
 4. **Promotion checks:** run `iotctl release verify-canary base p2 <canary-thing>` on one canary device **of each architecture** you run (Raspberry Pi `aarch64`, Intel NUC `x86_64`). All of these must hold:

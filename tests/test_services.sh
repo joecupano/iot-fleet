@@ -2,7 +2,7 @@
 # Service registry (mgt-station/services/<svc>/service.conf): validation rules,
 # ring resolution, and how a second service flows into rings and policies.
 source "$(dirname "$0")/lib.sh"
-F() { python3 -I "$REPO/mgt-station/lib/fleetlib.py" "$@"; }
+F() { python3 -I "$REPO/mgt-station/lib/stationfleet.py" "$@"; }
 
 # a copy of the real registry, plus a synthetic "Example" service with one component (a fixture: the shipped registry has only Base)
 registry_with_example() {

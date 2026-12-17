@@ -5,7 +5,7 @@
 source "$(dirname "$0")/lib.sh"
 
 B="$REPO/workstation/components/build-artifact.sh"
-FL="$REPO/mgt-station/lib/fleetlib.py"
+FL="$REPO/mgt-station/lib/stationfleet.py"
 
 # elf <machine number> <file>: a bare ELF64 header (62 = x86-64, 183 = AArch64)
 elf() { python3 -I -c 'import struct,sys

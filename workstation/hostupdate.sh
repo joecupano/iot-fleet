@@ -44,7 +44,7 @@ usage() { sed -n '2,36s/^# \{0,1\}//p' "$0"; exit 2; }
 KEYRING="${FLEET_UBUNTU_ARCHIVE_KEYRING:-/usr/share/keyrings/ubuntu-archive-keyring.gpg}"
 SNAPSHOT_URL="${FLEET_SNAPSHOT_URL:-https://snapshot.ubuntu.com/ubuntu}"
 HU="$FLEET_SERVICES_DIR/base/components/com.ne2z.platform.HostUpdate"
-HP="$HU/host-prep.sh"                                        # the baseline the component ships
+HP="$FLEET_ROOT/../edge/host-prep.sh"                        # the baseline the component ships (mgt-station/install.sh places it there)
 GGLOCK="$FLEET_STATE_DIR/image/greengrass/artifacts.lock"     # names the nucleus package (left out of states)
 WORK="$FLEET_STATE_DIR/build/hostupdate"
 SUITE=noble
