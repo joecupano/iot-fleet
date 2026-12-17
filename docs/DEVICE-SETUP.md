@@ -1,6 +1,6 @@
 # Device setup
 
-This document walks you through turning a Raspberry Pi 4/5 or an Intel N100 NUC into an enrolled edge device: building its image, preparing each device, and approving it when it first boots. You need a finished the AWS and management station setup (`management-station` branch).
+This document walks you through turning a Raspberry Pi 4/5 or an Intel N100 NUC into an enrolled edge device: building its image, preparing each device, and approving it when it first boots. This is the administrator's half of onboarding: the workstation work (build the image, write it, write the token). Creating tokens and approving requests happen on the management station and are covered, in full, by the `management-station` branch's onboarding guide; the commands are summarised here so the sequence is complete. You need a finished workstation ([WORKSTATION-SETUP.md](WORKSTATION-SETUP.md)) and a running management station and AWS setup (`management-station` branch).
 
 You build one image per platform (`rpi`, `nuc`) per management station, and again when the device baseline or Greengrass changes. You repeat the per-device steps for every new device. The image carries no application software: the Base components arrive through Greengrass once the device is enrolled into its ring.
 
@@ -20,10 +20,10 @@ You build one image per platform (`rpi`, `nuc`) per management station, and agai
 | 1 | workstation | pin the base images and Greengrass, create a bundle per platform | once per image |
 | 2 | workstation | build the image | once per image |
 | 3 | workstation / device | write the image to the device's storage | per device |
-| 4 | management station | create an enrollment token | per device |
+| 4 | management station (handoff) | create an enrollment token | per device |
 | 5 | workstation | write the token onto the Pi card or a token stick | per device |
-| 6 | device, then management station | boot the device, approve its request | per device |
-| 7 | management station | verify the enrollment | per device |
+| 6 | device, then management station (handoff) | boot the device, approve its request | per device |
+| 7 | management station (handoff) | verify the enrollment | per device |
 
 ## How a device joins the fleet
 
@@ -135,17 +135,15 @@ Set these once per NUC in its firmware setup (usually F2 or Del at power-on), be
 
 Also check that the wired Ethernet port is the one built into the board: the thing name is derived from the first built-in wired NIC (USB adapters are skipped), so it stays the same if you add a USB adapter later.
 
-### 4. Create tokens (management station)
+### 4. Create tokens (management station, handoff)
 
-Each token is printed once and never again. The note is how you will recognise the device when it asks to enroll, so say where it goes (letters, digits, spaces and `._:/-` only).
+On the management station, as a member of `iot-management`, create one token per device. Each is printed once; the note says where the device goes (letters, digits, spaces and `._:/-` only). Tokens are single-use and expire after 14 days by default.
 
 ```bash
-iotctl token create --note "rack 2 card 7"                                     # one device
-for n in 1 2 3; do iotctl token create --note "batch 2026-12-04 card $n"; done  # several: label the cards or sticks 1, 2, 3
+iotctl token create --note "rack 2 card 7"
 ```
 
-- Tokens are single-use and expire after 14 days by default (`--expires-days N`, 1–90).
-- The management station keeps only hashes. Housekeeping commands (`token list`, `token revoke`, `token purge`) are in [DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md#enrollment-tokens).
+Copy the printed line for step 5. Token housekeeping (`token list`, `revoke`, `purge`) is in [DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md#enrollment-tokens).
 
 ### 5. Write the tokens (workstation)
 
@@ -177,38 +175,26 @@ workstation/write-tokens.sh                         # several cards or sticks: p
 - **Tokens not written** (skipped, or the batch ended early) stay valid until they expire. The batch script lists them; revoke any you won't use.
 - **Eject each card or stick** before you remove it (eject icon in the Files app). The scripts flush the file to the card, but ejecting is still the safe way to remove it.
 
-### 6. Boot and approve (device, then management station)
+### 6. Boot and approve (device, then management station: handoff)
 
 Put each card in its Pi (or plug the token stick into the NUC), connect the wired network, and power it on. The device moves the token off the card, EFI partition or stick, generates its keys and asks to be enrolled. Then, on the management station:
 
 ```bash
-iotctl enroll queue                            # thing, token, SSH host key fingerprint, OS, last seen
-iotctl enroll show edge-rpi-1a2b3c4d
-iotctl enroll approve edge-rpi-1a2b3c4d --base Base-Canary
-                                               # ◀ APPROVAL POINT: type edge-rpi-1a2b3c4d:Base-Canary
+iotctl enroll queue                                         # pending requests
+iotctl enroll show edge-rpi-1a2b3c4d                        # check the token id and note match the device you prepared
+iotctl enroll approve edge-rpi-1a2b3c4d --base Base-Canary  # type edge-rpi-1a2b3c4d:Base-Canary to confirm
 ```
 
-- **The thing name** comes from the hardware: `edge-rpi-…` from the Pi's serial number, `edge-nuc-…` from the NUC's SMBIOS identity and built-in Ethernet MAC. `enroll show` also shows the reported platform (`rpi4`, `rpi5` or `nuc`).
-- **Before approving,** check that the token id and note match the device you prepared. `enroll show` displays who created the token and its note.
-- **Approving:**
-  - checks the OS, architecture and platform the device reported (`enroll show`) against the supported targets: an `edge-rpi-…` must report `aarch64`, an `edge-nuc-…` `x86_64`
-  - issues the certificate from the device's CSR, binds it exclusively to the thing, records its `platform` and `arch` as thing attributes, adds the thing to its ring, and pins the device's SSH host key
-  - releases the certificate to the device
-- **Which rings:**
-  - `--base` is required: exactly one of `Base-Canary` or `Base-Prod`. The Base ring carries the secure tunnel and host updates.
-  - `--base <ring>` is required: every device is in exactly one Base ring. Move it later with `iotctl rings add <thing> <ring>` ([DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md#change-a-devices-rings)).
-  - Enroll new devices into `Base-Canary` unless you have a reason not to. `Base-Prod` also requires `--approve-production`.
-- **Refusals:** a request whose thing name is already in use, already in another group, or claimed by two tokens is refused or held as a conflict. `iotctl enroll reject <thing|token> --reason …` closes a request and revokes its token.
-- **Retries:** an interrupted approval is safe to re-run; it never creates a second active certificate.
+The thing name comes from the hardware (`edge-rpi-…` from the Pi's serial, `edge-nuc-…` from the NUC's SMBIOS identity and built-in Ethernet MAC). Enroll new devices into `Base-Canary`; `Base-Prod` also requires `--approve-production`. Approval, refusals, retries and rings are described in the management-station onboarding guide and in [DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md#change-a-devices-rings).
 
-### 7. Verify the enrollment (management station)
+### 7. Verify the enrollment (management station: handoff)
 
 ```bash
-iotctl enroll verify edge-rpi-1a2b3c4d          # after the device picked up its certificate (≤ ~10 min)
-iotctl status edge-rpi-1a2b3c4d                 # deployments and installed components
+iotctl enroll verify edge-rpi-1a2b3c4d          # after the device picked up its certificate (about 10 minutes at most)
+iotctl status edge-rpi-1a2b3c4d
 ```
 
-The device destroys its token once enrolled. It then runs whatever releases are deployed to its ring. If the ring has no deployment yet, the device waits; publish and deploy one with [RELEASE-MANAGEMENT.md](RELEASE-MANAGEMENT.md#your-first-release).
+The device destroys its token once enrolled, then runs whatever releases are deployed to its ring ([RELEASE-MANAGEMENT.md](RELEASE-MANAGEMENT.md#your-first-release)).
 
 ## Network at first boot
 
