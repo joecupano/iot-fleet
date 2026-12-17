@@ -10,7 +10,6 @@ source "$(dirname "$0")/lib.sh"
 COPIES=(
   "mgt-station/lib/common.sh|workstation/lib/common.sh"
   "mgt-station/lib/fleetlib.py|workstation/lib/fleetlib.py"
-  "mgt-station/ops/policy.sh|workstation/lib/policy.sh"
   "edge/host-prep.sh|mgt-station/services/base/components/com.ne2z.platform.HostUpdate/host-prep.sh"
 )
 
@@ -58,12 +57,14 @@ test_mgt_station_works_on_its_own() {
 }
 
 # workstation/ needs only itself, edge/ (the device baseline it puts in images)
-# and the service registry mgt-station/services/ (rings, data prefixes for policies).
+# and the service registry mgt-station/services/ (the HostUpdate component it writes into).
 test_workstation_works_with_only_edge_and_registry() {
   mkdir -p "$T/repo/mgt-station"; cp -r "$REPO/workstation" "$REPO/edge" "$T/repo/"
   cp -r "$REPO/mgt-station/services" "$T/repo/mgt-station/"
-  run_ok "$T/repo/workstation/lib/policy.sh" render --out "$T/pol"
-  assert_file "$T/pol/thing.json"; assert_file "$T/pol/fleet-scp.json"
+  OUT="$("$T/repo/workstation/image.sh" 2>&1)" || true
+  assert_contains "$OUT" "workstation/image.sh pin-base"
+  OUT="$("$T/repo/workstation/hostupdate.sh" 2>&1)" || true
+  assert_contains "$OUT" "workstation/hostupdate.sh states list"
 }
 
 run_tests

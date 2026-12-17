@@ -10,10 +10,10 @@
 # so these must exist first:
 #   - the AWS Organization with the fleet member account
 #   - IAM Identity Center enabled as an organization instance
-#   - the groups, and your user in IoTFleetAdmins and IoTFleetOrgAdmins
+#   - the groups, and your user in IoTFleetAdmins
 #     (accept the invitation email, set a password, register MFA)
-#   - permission sets AdministratorAccess and IoTFleetOrgAdministrator, assigned to those groups
-# Click-by-click instructions: docs/FIRST-TIME-SETUP.md, Part 2 (Steps 2.1 to 2.9).
+#   - the AdministratorAccess permission set, assigned to that group
+# Click-by-click instructions: the management-station branch's first-time setup guide, Part 2.
 #
 # You need your AWS access portal URL before you start. Find it in the AWS console:
 #   IAM Identity Center > Dashboard > "AWS access portal URL"
@@ -26,15 +26,10 @@
 #   SSO region:               the region IAM Identity Center is enabled in (for example us-east-1)
 #   SSO registration scopes:  (press Enter)
 # A browser opens: approve the request. Then choose the FLEET member account (for example
-# iot-fleet) and the AdministratorAccess role. Never the management account: Step 3.3 refuses it.
+# iot-fleet) and the AdministratorAccess role. Never the management account.
 #   CLI default region:       us-east-1
 #   CLI default output:       json
 # The profile name is fixed to "fleet", which the later scripts expect.
-#
-#   workstation/2_configure_credentials.sh --org
-# configures a second profile, "fleet-org", for the Organization's MANAGEMENT account
-# (choose that account and the IoTFleetOrgAdministrator permission set in the wizard). Only workstation/setup-org.sh
-# uses it. Reuse the same SSO session name (fleet): one sign-in serves both profiles.
 #
 # Running on a VM, VDI, or over SSH (no local browser)?
 #   The normal flow opens a browser and waits for a localhost callback that never arrives.
@@ -54,7 +49,6 @@ DEVICE_CODE=false
 for arg in "$@"; do
   case "$arg" in
     --use-device-code) DEVICE_CODE=true ;;
-    --org) PROFILE=fleet-org ;;
     *) echo "Unknown argument: $arg" >&2; exit 1 ;;
   esac
 done
@@ -84,7 +78,7 @@ aws configure list-profiles | grep -qx "$PROFILE" \
   || { echo "ERROR: profile '$PROFILE' was not created (was the SSO start URL left blank?). Re-run." >&2; exit 1; }
 
 # The CLI default region must not be empty: commands typed by hand would fail with
-# "Invalid endpoint: https://iot..amazonaws.com". The scripts use AWS_REGION from env.sh.
+# "Invalid endpoint: https://iot..amazonaws.com". The scripts use the CLI default region.
 if [ -z "$(aws configure get region --profile "$PROFILE" 2>/dev/null || true)" ]; then
   aws configure set region "${AWS_REGION:-us-east-1}" --profile "$PROFILE"
   echo "No default region was set for '$PROFILE'; set it to ${AWS_REGION:-us-east-1}."
