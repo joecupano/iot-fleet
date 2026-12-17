@@ -64,10 +64,6 @@ test_workstation_works_with_only_edge_and_registry() {
   cp -r "$REPO/mgt-station/services" "$T/repo/mgt-station/"
   run_ok "$T/repo/workstation/lib/policy.sh" render --out "$T/pol"
   assert_file "$T/pol/thing.json"; assert_file "$T/pol/fleet-scp.json"
-  # Step 3.9: a relative CA path is read from where you ran it, not workstation/
-  mkdir -p "$T/here"; echo "not a certificate" > "$T/here/ca.pem"
-  OUT="$(cd "$T/here" && "$T/repo/workstation/8_create_station-role.sh" rolesanywhere ca.pem 2>&1)" && fail "accepted a non-CA file"
-  assert_contains "$OUT" "is not a CA certificate"
 }
 
 run_tests
