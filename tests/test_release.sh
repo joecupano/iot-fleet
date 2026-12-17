@@ -252,31 +252,6 @@ test_services_lists_the_registry() {
 
 # A fixture service with one custom component, to exercise publishing: the
 # shipped registry has only Base, whose HostUpdate needs workstation-built artifacts.
-registry_with_example() {
-  cp -r "$REPO/mgt-station/services" "$T/svc"
-  local d="$T/svc/example/components/com.ne2z.example.Tool"
-  mkdir -p "$d"
-  printf 'SERVICE=Example\nDESCRIPTION=Example fixture service\nCOMPONENT_PREFIX=com.ne2z.example.\nCOMPONENTS=com.ne2z.example.Tool\n' > "$T/svc/example/service.conf"
-  printf 'x' > "$d/tool-aarch64.zip"
-  cat > "$d/recipe.yaml" <<EOF2
-ComponentName: com.ne2z.example.Tool
-ComponentVersion: "2.0.0"
-Manifests:
-  - Platform:
-      os: linux
-      architecture: aarch64
-    Artifacts:
-      - URI: s3://ART_BUCKET/com.ne2z.example.Tool/2.0.0/tool-aarch64.zip
-EOF2
-  python3 -I - "$REPO/mgt-station/services/base/deployment.template.json" "$T/svc/example/deployment.template.json" <<'EOF2'
-import json, sys
-d = json.load(open(sys.argv[1]))
-d["components"] = {"com.ne2z.example.Tool": {"componentVersion": "{{VERSION:com.ne2z.example.Tool}}"}}
-json.dump(d, open(sys.argv[2], "w"), indent=2)
-EOF2
-  export FLEET_SERVICES_DIR="$T/svc"
-}
-
 test_publish_stops_on_artifact_upload_failure() {
   registry_with_example
   rules <<EOF2

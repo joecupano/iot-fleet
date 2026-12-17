@@ -355,13 +355,18 @@ def handle_message(tid, payload):
 
 
 def check_rings(rings):
-    """'Base-Canary': exactly one base ring. (ops/enroll.sh checks it against the registry.)"""
+    """'Base-Canary' or 'Base-Canary,<Service>-Prod': exactly one base ring and at most one
+    service ring. (ops/enroll.sh checks them against the registry.)"""
     names = rings.split(",") if rings else []
     if not names or not all(RING_RE.match(r) for r in names) or len(set(names)) != len(names):
         raise SystemExit("ERROR: invalid rings")
-    if len(names) != 1 or names[0].rsplit("-", 1)[0] != "Base":
-        raise SystemExit("ERROR: rings must be exactly one base ring")
-    return names
+    base = [r for r in names if r.rsplit("-", 1)[0] == "Base"]
+    other = [r for r in names if r.rsplit("-", 1)[0] != "Base"]
+    if len(base) != 1:
+        raise SystemExit("ERROR: rings must include exactly one base ring")
+    if len(other) > 1:
+        raise SystemExit("ERROR: a device runs exactly one service: at most one service ring")
+    return base + other
 
 
 def queue_approve(key, cert_file, rings):

@@ -38,6 +38,10 @@ fleet_rings()  { fleetpy rings; }
 ring_stage()   { printf '%s' "${1##*-}"; }                                   # Canary | Prod
 ring_service() { fleetpy ring-info "$1" | sed -n 's/^SERVICE_DIR=//p'; }      # service folder
 is_base_ring() { [ "${1:-}" = "$BASE_CANARY_RING" ] || [ "${1:-}" = "$BASE_PROD_RING" ]; }
+# A service ring is a registered service's <Service>-Canary or <Service>-Prod, other than Base's.
+is_service_ring() { valid_ring "${1:-}" && ! is_base_ring "$1"; }
+# True when a service other than Base is registered: then every device runs exactly one of them.
+has_services() { [ -n "$(fleetpy services | cut -f1 | grep -vx base || true)" ]; }
 # need_service <folder or name>: prints the service folder (base)
 need_service() {
   local d; d="$(fleetpy service-info "${1:-}" 2>/dev/null | sed -n 's/^SERVICE_DIR=//p')"

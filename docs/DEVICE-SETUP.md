@@ -184,19 +184,20 @@ Put each card in its Pi (or plug the token stick into the NUC), connect the wire
 ```bash
 iotctl enroll queue                            # thing, token, SSH host key fingerprint, OS, last seen
 iotctl enroll show edge-rpi-1a2b3c4d
-iotctl enroll approve edge-rpi-1a2b3c4d --base Base-Canary
-                                               # ◀ APPROVAL POINT: type edge-rpi-1a2b3c4d:Base-Canary
+iotctl enroll approve edge-rpi-1a2b3c4d --base Base-Canary [--service <Service>-Canary]
+                                               # ◀ APPROVAL POINT: type edge-rpi-1a2b3c4d:Base-Canary (with a service: ...:Base-Canary,<Service>-Canary)
 ```
 
 - **The thing name** comes from the hardware: `edge-rpi-…` from the Pi's serial number, `edge-nuc-…` from the NUC's SMBIOS identity and built-in Ethernet MAC. `enroll show` also shows the reported platform (`rpi4`, `rpi5` or `nuc`).
 - **Before approving,** check that the token id and note match the device you prepared. `enroll show` displays who created the token and its note.
 - **Approving:**
   - checks the OS, architecture and platform the device reported (`enroll show`) against the supported targets: an `edge-rpi-…` must report `aarch64`, an `edge-nuc-…` `x86_64`
-  - issues the certificate from the device's CSR, binds it exclusively to the thing, records its `platform` and `arch` as thing attributes, adds the thing to its ring, and pins the device's SSH host key
+  - issues the certificate from the device's CSR, binds it exclusively to the thing, records its `platform` and `arch` as thing attributes, adds the thing to its rings, and pins the device's SSH host key
   - releases the certificate to the device
 - **Which rings:**
   - `--base` is required: exactly one of `Base-Canary` or `Base-Prod`. The Base ring carries the secure tunnel and host updates.
-  - `--base <ring>` is required: every device is in exactly one Base ring. Move it later with `iotctl rings add <thing> <ring>` ([DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md#change-a-devices-rings)).
+  - `--service <ring>` names the one service the device runs (`<Service>-Canary` or `<Service>-Prod`). It is required when a service besides Base is registered under `mgt-station/services/`, and refused when none is. The device then follows the deployments of its Base ring and of its service ring.
+  - Move either later with `iotctl rings add <thing> <ring>`, including to another service ([DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md#change-a-devices-rings)).
   - Enroll new devices into `Base-Canary` unless you have a reason not to. `Base-Prod` also requires `--approve-production`.
 - **Refusals:** a request whose thing name is already in use, already in another group, or claimed by two tokens is refused or held as a conflict. `iotctl enroll reject <thing|token> --reason …` closes a request and revokes its token.
 - **Retries:** an interrupted approval is safe to re-run; it never creates a second active certificate.

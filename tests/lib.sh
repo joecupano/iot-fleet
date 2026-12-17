@@ -79,3 +79,33 @@ run_tests() {
   echo "$(basename "$0"): $PASS passed, $FAIL failed"
   [ "$FAIL" = 0 ]
 }
+
+# A fixture service in $T/svc, beside the real registry's Base: add_service <folder> <Name>
+# (one component com.ne2z.<folder>.Tool 2.0.0). Sets FLEET_SERVICES_DIR. Call
+# registry_with_example for the usual one, then add_service again for a second.
+add_service() {
+  local f="$1" name="$2"
+  [ -d "$T/svc" ] || cp -r "$REPO/mgt-station/services" "$T/svc"
+  local d="$T/svc/$f/components/com.ne2z.$f.Tool"
+  mkdir -p "$d"
+  printf 'SERVICE=%s\nDESCRIPTION=%s fixture service\nCOMPONENT_PREFIX=com.ne2z.%s.\nCOMPONENTS=com.ne2z.%s.Tool\n' "$name" "$name" "$f" "$f" > "$T/svc/$f/service.conf"
+  printf 'x' > "$d/tool-aarch64.zip"
+  cat > "$d/recipe.yaml" <<EOF2
+ComponentName: com.ne2z.$f.Tool
+ComponentVersion: "2.0.0"
+Manifests:
+  - Platform:
+      os: linux
+      architecture: aarch64
+    Artifacts:
+      - URI: s3://ART_BUCKET/com.ne2z.$f.Tool/2.0.0/tool-aarch64.zip
+EOF2
+  python3 -I - "$REPO/mgt-station/services/base/deployment.template.json" "$T/svc/$f/deployment.template.json" "com.ne2z.$f.Tool" <<'EOF2'
+import json, sys
+d = json.load(open(sys.argv[1]))
+d["components"] = {sys.argv[3]: {"componentVersion": "{{VERSION:%s}}" % sys.argv[3]}}
+json.dump(d, open(sys.argv[2], "w"), indent=2)
+EOF2
+  export FLEET_SERVICES_DIR="$T/svc"
+}
+registry_with_example() { add_service example Example; }

@@ -5,15 +5,18 @@
 #   queue                                 open first-boot requests (thing, token,
 #                                         SSH host key fingerprint, OS, last seen)
 #   show <thing|token>                    one request in full
-#   approve <thing|token> --base <Base-Canary|Base-Prod>
+#   approve <thing|token> --base <Base-Canary|Base-Prod> [--service <Service>-<Canary|Prod>]
 #           [--approve-production] [--confirm <thing>:<rings, comma separated>]
 #       Issues the device certificate in AWS IoT from the CSR the device
 #       generated (its private key never leaves it), attaches the device policy,
 #       associates the certificate exclusively with the thing, records its
-#       platform and architecture, adds it to its base ring, activates it, pins
+#       platform and architecture, adds it to its base ring and its service's ring,
+#       activates it, pins
 #       the device's SSH host key, and releases the certificate to it through the enrollment service.
-#       The device then receives the deployments of its base ring: it needs no
-#       prior knowledge of what it will be sent.
+#       A device runs exactly one service: --service names its ring and is required
+#       when a service besides Base is registered (refused when none is). The device
+#       then receives the deployments of its two rings: it needs no prior knowledge
+#       of what it will be sent. Change the service later with iotctl rings add.
 #   reject <thing|token> --reason TEXT    refuse; the token is revoked
 #   verify <thing>                        certificate, association, policy, rings,
 #                                         platform/arch, Greengrass HEALTHY; records success
@@ -29,17 +32,24 @@ source "$FLEET_ROOT/lib/iot.sh"
 # shellcheck source=../lib/tunnel.sh
 source "$FLEET_ROOT/lib/tunnel.sh"
 
-usage() { sed -n '2,29s/^# \{0,1\}//p' "$0"; exit 2; }
+usage() { sed -n '2,34s/^# \{0,1\}//p' "$0"; exit 2; }
 
 enroll_dir() { local d; d="$(state_dir enrollments)/$1"; mkdir -p "$d"; chmod 700 "$d"; printf '%s' "$d"; }
 
-# check_rings <prod_ok> <base>: sets RINGS (array) and RINGS_CSV.
-# Every device is in exactly one base ring.
+# check_rings <prod_ok> <base> <service ring>: sets RINGS (array) and RINGS_CSV.
+# Every device is in exactly one base ring and, once a service is registered, exactly one service ring.
 check_rings() {
-  local prod_ok="$1" base="$2" r
+  local prod_ok="$1" base="$2" svc="$3" r
   [ -n "$base" ] || die "--base $BASE_CANARY_RING|$BASE_PROD_RING is required (every device is in exactly one base ring)"
   need_ring "$base"; is_base_ring "$base" || die "--base must be $BASE_CANARY_RING or $BASE_PROD_RING, not $base"
   RINGS=("$base")
+  if has_services; then
+    [ -n "$svc" ] || die "--service <ring> is required: a device runs exactly one service (rings: $(fleet_rings | grep -v '^Base-' | tr '\n' ' '))"
+    need_ring "$svc"; is_service_ring "$svc" || die "--service must be a service's ring (not a Base ring), got $svc"
+    RINGS+=("$svc")
+  else
+    [ -z "$svc" ] || die "--service $svc: no service besides Base is registered (mgt-station/services/)"
+  fi
   for r in "${RINGS[@]}"; do
     [ "$(ring_stage "$r")" != Prod ] || [ "$prod_ok" = 1 ] \
       || die "enrolling directly into $r (production) is not authorized without --approve-production (new devices normally start in canary rings)"
@@ -58,17 +68,18 @@ check_platform() {
 }
 
 cmd_approve() {
-  local key="${1:-}" base="" prod_ok=0 confirm=""; shift || usage
+  local key="${1:-}" base="" svc="" prod_ok=0 confirm=""; shift || usage
   while [ $# -gt 0 ]; do
     case "$1" in
       --base) base="${2:-}"; shift 2 ;;
+      --service) svc="${2:-}"; shift 2 ;;
       --approve-production) prod_ok=1; shift ;; --confirm) confirm="$2"; shift 2 ;;
       *) die "unknown option $1" ;;
     esac
   done
-  [[ "$key" =~ ^(edge-(rpi|nuc)-[0-9a-f]{8}|[0-9a-f]{16})$ ]] || die "approve <thing|token> --base <ring>"
+  [[ "$key" =~ ^(edge-(rpi|nuc)-[0-9a-f]{8}|[0-9a-f]{16})$ ]] || die "approve <thing|token> --base <ring> [--service <ring>]"
   # ---- local validation: nothing below touches AWS until these pass
-  check_rings "$prod_ok" "$base"
+  check_rings "$prod_ok" "$base" "$svc"
   local q; q="$(mktemp -d)"; trap 'rm -rf "$q"' RETURN
   local facts; facts="$(enrollpy queue-export "$key" --dir "$q")"
   local thing token status

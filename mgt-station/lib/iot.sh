@@ -82,15 +82,22 @@ need_enrolled() {
   [ "$(thing_attr "$thing" enrollment)" = active ] || die "$thing has not completed enrollment (iotctl enroll verify $thing)"
 }
 
-# resolve_rings <thing>: check the thing's ring membership and set BASE_RING.
-# Every device is in exactly one base ring; any other group membership is refused.
+# resolve_rings <thing>: check the thing's ring membership and set BASE_RING and
+# SERVICE_RING (empty when it has none). A device is in exactly one base ring and at
+# most one service ring (its service); any other group membership is refused.
 resolve_rings() {
-  local thing="$1" g base=""
+  local thing="$1" g base="" svc=""
   for g in $(thing_groups "$thing"); do
-    is_base_ring "$g" || die "$thing is in group '$g', which is not a base ring"
-    [ -z "$base" ] || die "$thing is in two base rings ($base, $g)"
-    base="$g"
+    if is_base_ring "$g"; then
+      [ -z "$base" ] || die "$thing is in two base rings ($base, $g)"
+      base="$g"
+    elif is_service_ring "$g"; then
+      [ -z "$svc" ] || die "$thing is in two service rings ($svc, $g): a device runs exactly one service"
+      svc="$g"
+    else
+      die "$thing is in group '$g', which is not a base ring or a registered service's ring"
+    fi
   done
   [ -n "$base" ] || die "$thing is in no base ring ($BASE_CANARY_RING or $BASE_PROD_RING)"
-  BASE_RING="$base"
+  BASE_RING="$base"; SERVICE_RING="$svc"
 }

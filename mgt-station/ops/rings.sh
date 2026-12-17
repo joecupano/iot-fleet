@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 # Ring membership of an enrolled device (run through: iotctl rings ...).
-# Every device is in exactly one base ring.
+# Every device is in exactly one base ring and runs exactly one service (its
+# service ring, once a service besides Base is registered).
 #
-#   show <thing>                                     its base ring
+#   show <thing>                                     its base ring and service ring
 #   add <thing> <ring> [--approve-production] [--confirm <thing>:add:<ring>]
-#       Moves the device between Base-Canary and Base-Prod.
-#       Base-Prod needs --approve-production.
+#       A base ring: moves the device between Base-Canary and Base-Prod.
+#   add <thing> <service ring> [--approve-production] [--confirm <thing>:service:<ring>]
+#       A service ring (<Service>-Canary or <Service>-Prod): moves the device to
+#       that stage, or to a different service, which replaces the components of
+#       its current service with the new one's.
+#       A production ring needs --approve-production.
 #
 # There is no "remove": a device always needs its base ring (secure tunnel,
-# host updates). Retire the device instead.
+# host updates) and its one service. Retire the device instead.
 # Membership only: the device's identity (certificate, host key) never changes
 # here. Greengrass applies the change on the device's next deployment check.
 set -euo pipefail
@@ -16,7 +21,7 @@ set -euo pipefail
 source "$(cd "$(dirname "$0")/.." && pwd)/lib/common.sh"
 # shellcheck source=../lib/iot.sh
 source "$FLEET_ROOT/lib/iot.sh"
-usage() { sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 2; }
+usage() { sed -n '2,19s/^# \{0,1\}//p' "$0"; exit 2; }
 
 record() {   # record <thing> <action> <ring> [<replaced ring>]
   local d; d="$(state_dir enrollments)/$1"; mkdir -p "$d"
@@ -28,6 +33,7 @@ cmd_show() {
   resolve_rings "$thing"
   echo "thing:    $thing ($(thing_attr "$thing" platform), $(thing_attr "$thing" arch))"
   echo "base:     $BASE_RING"
+  if has_services || [ -n "$SERVICE_RING" ]; then echo "service:  ${SERVICE_RING:-none (assign one: iotctl rings add $thing <service ring>)}"; fi
 }
 
 cmd_add() {
@@ -43,19 +49,27 @@ cmd_add() {
   [ "$(ring_stage "$ring")" != Prod ] || [ "$prod_ok" = 1 ] || die "adding $thing to $ring (production) needs --approve-production"
   need_enrolled "$thing"
   resolve_rings "$thing"
-  local replaced action=add
-  is_base_ring "$ring" || die "$ring is not a base ring ($BASE_CANARY_RING or $BASE_PROD_RING)"
-  [ "$BASE_RING" != "$ring" ] || die "$thing is already in $ring"
-  replaced="$BASE_RING"
-  echo "Add $thing to $ring (leaving $replaced)"
+  local replaced action
+  if is_base_ring "$ring"; then
+    action=add; replaced="$BASE_RING"
+  else
+    action=service; replaced="$SERVICE_RING"
+  fi
+  [ "$replaced" != "$ring" ] || die "$thing is already in $ring"
+  if [ -n "$replaced" ]; then echo "Add $thing to $ring (leaving $replaced)"; else echo "Add $thing to $ring (its first service)"; fi
+  if [ "$action" = service ] && [ -n "$replaced" ] && [ "$(ring_service "$replaced")" != "$(ring_service "$ring")" ]; then
+    echo "This changes the service $thing runs: $(ring_service "$replaced") to $(ring_service "$ring"). The next deployment removes the old service's components and installs the new one's."
+  fi
   require_confirmation "$thing:$action:$ring" "$confirm"
-  # Add first, then leave the old ring: the device is never without a base ring.
+  # Add first, then leave the old ring: the device is never without a base ring or its service.
   aws iot add-thing-to-thing-group --thing-group-name "$ring" --thing-name "$thing" >/dev/null \
     || die "add-thing-to-thing-group $ring failed"
-  aws iot remove-thing-from-thing-group --thing-group-name "$replaced" --thing-name "$thing" >/dev/null \
-    || die "remove-thing-from-thing-group $replaced failed; $thing is now in both. Remove it from $replaced in the AWS console or retry this command"
+  if [ -n "$replaced" ]; then
+    aws iot remove-thing-from-thing-group --thing-group-name "$replaced" --thing-name "$thing" >/dev/null \
+      || die "remove-thing-from-thing-group $replaced failed; $thing is now in both. Remove it from $replaced in the AWS console or retry this command"
+  fi
   record "$thing" "$action" "$ring" "$replaced"
-  log "$thing is in $ring (left $replaced). Check it with: iotctl status $thing"
+  log "$thing is in $ring${replaced:+ (left $replaced)}. Check it with: iotctl status $thing"
 }
 
 cmd="${1:-}"; shift || usage

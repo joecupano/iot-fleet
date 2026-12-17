@@ -189,8 +189,37 @@ test_ring_set_rules_are_enforced_before_aws() {
   run_fail "$E" approve "$THING" --base Example-Canary --confirm x
   assert_contains "$OUT" "invalid ring"
   run_fail "$E" approve "$THING" --base Base-Canary --service Example-Canary --confirm x
-  assert_contains "$OUT" "unknown option --service"
+  assert_contains "$OUT" "no service besides Base is registered"
   assert_no_aws
+}
+
+# With a service registered, a device runs exactly one: --service names its ring.
+test_a_registered_service_must_be_chosen_at_approval() {
+  registry_with_example
+  queue_request "$THING"
+  run_fail "$E" approve "$THING" --base Base-Canary --confirm x
+  assert_contains "$OUT" "--service <ring> is required"
+  assert_contains "$OUT" "Example-Canary"
+  run_fail "$E" approve "$THING" --base Base-Canary --service Base-Prod --confirm x
+  assert_contains "$OUT" "must be a service's ring"
+  run_fail "$E" approve "$THING" --base Base-Canary --service Nope-Canary --confirm x
+  assert_contains "$OUT" "invalid ring"
+  run_fail "$E" approve "$THING" --base Base-Canary --service Example-Prod --confirm x
+  assert_contains "$OUT" "not authorized without --approve-production"
+  assert_no_aws
+}
+
+test_the_service_ring_is_joined_and_confirmed_with_the_base_ring() {
+  registry_with_example
+  queue_request "$THING"; approve_rules
+  run_fail "$E" approve "$THING" --base Base-Canary --service Example-Canary --confirm "$THING:Base-Canary" </dev/null
+  assert_contains "$OUT" "does not match '$THING:Base-Canary,Example-Canary'"
+  assert_no_mutation
+  run_ok "$E" approve "$THING" --base Base-Canary --service Example-Canary --confirm "$THING:Base-Canary,Example-Canary"
+  assert_contains "$OUT" "rings=Base-Canary,Example-Canary"
+  assert_aws_count "add-thing-to-thing-group --thing-group-name Base-Canary" 1
+  assert_aws_count "add-thing-to-thing-group --thing-group-name Example-Canary" 1
+  grep -qx 'RINGS=Base-Canary,Example-Canary' "$FLEET_STATE_DIR/enrollments/$THING/approval.env" || fail "rings not recorded"
 }
 
 test_platform_and_arch_are_recorded_and_checked() {

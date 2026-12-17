@@ -21,7 +21,7 @@ Every command runs as `iotctl …` from your own account on the management stati
 - **Ring membership rules:**
   - Every device is in exactly one Base ring.
   - A ring can mix device types (Raspberry Pi and Intel NUC).
-  - Enrollment sets the ring (`iotctl enroll approve <thing> --base …`); `iotctl rings add` moves a device between canary and production later ([DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md#change-a-devices-rings)).
+  - Enrollment sets the rings (`iotctl enroll approve <thing> --base … [--service …]`); `iotctl rings add` moves a device between canary and production, or to another service, later ([DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md#change-a-devices-rings)).
 - **Release manifest:** the record of one release (`releases/base/<name>.env`) holding the exact version of every component. The same manifest is deployed to the canary ring, checked, then deployed unchanged to production.
 
 ## What Base runs
@@ -111,7 +111,7 @@ These settings live in `deployment.template.json`:
 
 ## Extending the registry
 
-The registry is generic: another folder under `mgt-station/services/<name>/` with a `service.conf`, a `deployment.template.json` and its own `components` folder adds a pair of rings (`<Name>-Canary`, `<Name>-Prod`) that `tests/test_services.sh` exercises with a fixture. This branch does not ship one, and devices are enrolled only into Base rings (`iotctl enroll approve --base`, `iotctl rings`), so wiring in application software also means extending enrollment and ring membership. Rules the registry enforces: non-overlapping component prefixes, no component claimed twice, a template that matches the release, and no root components outside Base.
+The registry is generic: another folder under `mgt-station/services/<name>/` with a `service.conf`, a `deployment.template.json` and its own `components` folder adds a pair of rings (`<Name>-Canary`, `<Name>-Prod`) that `tests/test_services.sh` exercises with a fixture. This branch does not ship one. Once one is registered, every device runs exactly one service: `iotctl enroll approve --service <Name>-Canary` chooses it, and `iotctl rings add` changes it, with confirmation. Rules the registry enforces: non-overlapping component prefixes, no component claimed twice, a template that matches the release, and no root components outside Base.
 
 `workstation/components/build-artifact.sh` builds self-contained per-architecture component artifacts from pinned Ubuntu packages, for components that need programs beyond the host baseline.
 

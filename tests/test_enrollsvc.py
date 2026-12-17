@@ -231,11 +231,13 @@ class FirstBootEndToEnd(Base):
         self.assertEqual(self.s.load_token(tid)["status"], "consumed")
         self.assertNotIn(tid, open(os.environ["IOT_MQTT_PASSWD"]).read())
 
-    def test_rings_are_exactly_one_base_ring(self):
+    def test_rings_are_one_base_ring_and_at_most_one_service_ring(self):
         self.assertEqual(self.s.check_rings("Base-Canary"), ["Base-Canary"])
         self.assertEqual(self.s.check_rings("Base-Prod"), ["Base-Prod"])
-        for bad in ("Base-Canary,Example-Canary", "Example-Canary", "Example-Canary,Base-Canary",
-                    "Base-Canary,Base-Prod", ""):
+        self.assertEqual(self.s.check_rings("Base-Canary,Example-Prod"), ["Base-Canary", "Example-Prod"])
+        self.assertEqual(self.s.check_rings("Example-Canary,Base-Prod"), ["Base-Prod", "Example-Canary"])
+        for bad in ("Example-Canary", "Base-Canary,Base-Prod", "Base-Canary,Example-Canary,Other-Canary",
+                    "Base-Canary,Base-Canary", ""):
             with self.assertRaises(SystemExit, msg=bad):
                 self.s.check_rings(bad)
 

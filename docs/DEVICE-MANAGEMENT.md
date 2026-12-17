@@ -11,7 +11,7 @@ Every command runs as `iotctl …` from your own account on the management stati
 | **Enrollment tokens** | `iotctl token create [--expires-days N] [--note …]`, `token list`, `token revoke <id>`, `token purge` | The secret is printed once; the management station stores only hashes. Revoking deletes the broker login |
 | **Status** | `iotctl status <thing>`, `iotctl health <thing>`, `iotctl data <thing>` | Read-only |
 | **Shell on a device** | `iotctl tunnel ssh <thing> [--minutes N]`, `tunnel list [<thing>]`, `tunnel close <tunnel-id>` | Opens a session as `iot-admin`, the device's only account, checking the pinned host key. The management station key is used on your behalf, with no forwarding and no escape character. The tunnel closes on exit |
-| **Change a device's rings** | `iotctl rings show <thing>`, `rings add <thing> <ring> [--approve-production]` | Asks you to type `<thing>:add:<ring>`. The new ring is added before the old one is left. Every device keeps exactly one Base ring. Recorded in `enrollments/<thing>/rings.tsv` |
+| **Change a device's rings or service** | `iotctl rings show <thing>`, `rings add <thing> <ring> [--approve-production]` | A Base ring asks you to type `<thing>:add:<ring>`; a service ring asks for `<thing>:service:<ring>`. The new ring is added before the old one is left. Every device keeps exactly one Base ring and, once a service is registered, exactly one service ring. Moving to another service's ring changes the service the device runs: the next deployment removes the old service's components and installs the new one's. Recorded in `enrollments/<thing>/rings.tsv` |
 | **Host updates** (packages, baseline, nucleus lite) | `workstation/hostupdate.sh build` (a package change set) → a Base release with the new HostUpdate version → deploy `Base-Canary` → `verify-canary` → `Base-Prod` | Carried by the `com.ne2z.platform.HostUpdate` component through Greengrass; devices never fetch packages themselves. `Base-Prod` needs a verified canary for every architecture × service it contains. Never reboots by itself |
 | **Device actions** | `iotctl device check\|reboot\|restart-greengrass <thing>`, `device reboot --ring <ring>`, `device jobs <thing>`, `device job <id>`, `device cancel <id>` | AWS IoT Jobs, run by the device's `iot-jobs-agent` from a fixed list of actions. `check` changes nothing. Others ask you to type `<thing>:<action>`; a production ring needs `--approve-production` |
 | **Rotate a certificate** | `iotctl rotate start <thing>` → `rotate verify` → `rotate finalize` → `rotate verify` | Runs over AWS IoT Jobs. The device makes the new key. If Greengrass doesn't reconnect, the device restores the previous pair itself. The old certificate stays ACTIVE until `finalize`, then INACTIVE (reversible); `rotate rollback` undoes. Use `rotate inventory` for expiry |
@@ -57,11 +57,12 @@ iotctl token purge                             # mark tokens past their expiry d
 
 ### Change a device's rings
 
-A device's ring decides which Base release it follows (canary or production). Enrollment sets it; afterwards change them here. Only membership changes: the device keeps its certificate and host key.
+A device's Base ring decides which Base release it follows (canary or production), and its service ring decides which service it runs and which of that service's releases it follows. Enrollment sets both; afterwards change them here. Only membership changes: the device keeps its certificate and host key.
 
 ```bash
-iotctl rings show edge-rpi-1a2b3c4d                            # its Base ring
+iotctl rings show edge-rpi-1a2b3c4d                            # its Base ring and its service ring
 iotctl rings add  edge-rpi-1a2b3c4d Base-Prod --approve-production   # ◀ type edge-rpi-1a2b3c4d:add:Base-Prod; leaves Base-Canary
+iotctl rings add  edge-rpi-1a2b3c4d Other-Canary                      # ◀ type edge-rpi-1a2b3c4d:service:Other-Canary; changes its service (needs a registered Other service)
 ```
 
 - **Rules:** every device is in exactly one Base ring. Adding a ring replaces the current one: the new ring is added first, then the old one is left, so the device is never without a Base ring. `Base-Prod` needs `--approve-production`.

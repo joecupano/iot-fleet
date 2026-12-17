@@ -6,9 +6,9 @@
 #
 #   iotctl token create [--expires-days N] [--note TEXT]   (copy into workstation/write-token.sh)
 #   iotctl token list | revoke <id> | purge
-#   iotctl enroll queue | show <thing|token> | approve <thing|token> --base <ring>
+#   iotctl enroll queue | show <thing|token> | approve <thing|token> --base <ring> [--service <ring>]
 #                 reject <thing|token> --reason TEXT | verify <thing> | status <thing>
-#   iotctl rings show <thing> | add <thing> <ring> [--approve-production]
+#   iotctl rings show <thing> | add <thing> <base or service ring> [--approve-production]
 #   iotctl release services|prepare|publish-release|render|deploy|verify-canary|status|history|cancel ...
 #   iotctl device check|reboot|restart-greengrass|jobs|job|cancel ...   one-off actions (AWS IoT Jobs)
 #   iotctl rotate inventory|start|verify|finalize|rollback|revoke ...
