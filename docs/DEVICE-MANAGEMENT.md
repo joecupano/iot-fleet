@@ -10,10 +10,10 @@ Every command runs as `iotctl …` from your own account on the management stati
 |---|---|---|
 | **Enrollment tokens** | `iotctl token create [--expires-days N] [--note …]`, `token list`, `token revoke <id>`, `token purge` | The secret is printed once; the management station stores only hashes. Revoking deletes the broker login |
 | **Status** | `iotctl status <thing>`, `iotctl health <thing>`, `iotctl data <thing>` | Read-only |
-| **Shell on a device** | `iotctl tunnel ssh <thing> [--minutes N]`, `tunnel list [<thing>]`, `tunnel close <tunnel-id>` | Opens a session as `iot-admin`, the device's only account, checking the pinned host key. The management station key is used on your behalf, with no forwarding and no escape character. The tunnel closes on exit |
+| **Shell on a device** | `iotctl tunnel ssh <thing> [--minutes N] [--confirm <thing>:ssh]`, `tunnel list [<thing>]`, `tunnel close <tunnel-id>` | The device's sshd is off. This asks you to type `<thing>:ssh`, runs the `ssh-enable` job to start sshd for N minutes (1-120, default 30), then opens the tunnel and a session as `iot-admin`, the device's only account, checking the pinned host key. The management station key is used on your behalf, with no forwarding and no escape character. On exit the tunnel closes and an `ssh-disable` job stops sshd; if the device can't be reached, sshd stops itself when the window ends |
 | **Change a device's rings or service** | `iotctl rings show <thing>`, `rings add <thing> <ring> [--approve-production]` | A Base ring asks you to type `<thing>:add:<ring>`; a service ring asks for `<thing>:service:<ring>`. The new ring is added before the old one is left. Every device keeps exactly one Base ring and, once a service is registered, exactly one service ring. Moving to another service's ring changes the service the device runs: the next deployment removes the old service's components and installs the new one's. Recorded in `enrollments/<thing>/rings.tsv` |
 | **Host updates** (packages, baseline, nucleus lite) | `workstation/hostupdate.sh build` (a package change set) → a Base release with the new HostUpdate version → deploy `Base-Canary` → `verify-canary` → `Base-Prod` | Carried by the `com.ne2z.platform.HostUpdate` component through Greengrass; devices never fetch packages themselves. `Base-Prod` needs a verified canary for every architecture × service it contains. Never reboots by itself |
-| **Device actions** | `iotctl device check\|reboot\|restart-greengrass <thing>`, `device reboot --ring <ring>`, `device jobs <thing>`, `device job <id>`, `device cancel <id>` | AWS IoT Jobs, run by the device's `iot-jobs-agent` from a fixed list of actions. `check` changes nothing. Others ask you to type `<thing>:<action>`; a production ring needs `--approve-production` |
+| **Device actions** | `iotctl device check\|diag\|reboot\|restart-greengrass <thing>`, `device logs <thing> --unit <log>`, `device reboot --ring <ring>`, `device jobs <thing>`, `device job <id>`, `device cancel <id>` | AWS IoT Jobs, run by the device's `iot-jobs-agent` from a fixed list of actions. `check`, `diag` and `logs` are read-only. Shell windows are opened and closed by `iotctl tunnel ssh`. Others ask you to type `<thing>:<action>`; a production ring needs `--approve-production` |
 | **Rotate a certificate** | `iotctl rotate start <thing>` → `rotate verify` → `rotate finalize` → `rotate verify` | Runs over AWS IoT Jobs. The device makes the new key. If Greengrass doesn't reconnect, the device restores the previous pair itself. The old certificate stays ACTIVE until `finalize`, then INACTIVE (reversible); `rotate rollback` undoes. Use `rotate inventory` for expiry |
 | **Revoke on compromise** | `iotctl rotate revoke <thing> <cert-id>` | Immediate and irreversible |
 | **Retire a device** | `iotctl retire <thing>` (preview) → `iotctl retire <thing> --apply --confirm <thing>` | Revokes certificates, removes associations, ring membership and the core device, closes tunnels, unpins the host key and closes the enrollment record. Safe to re-run; S3 data is kept |
@@ -38,10 +38,20 @@ iotctl data   edge-rpi-1a2b3c4d                 # S3 objects and today's CSV
 ### Shell on a device
 
 ```bash
-iotctl tunnel ssh edge-rpi-1a2b3c4d             # opens a secure tunnel and an SSH session as iot-admin
+iotctl tunnel ssh edge-rpi-1a2b3c4d             # ◀ type edge-rpi-1a2b3c4d:ssh; starts sshd for 30 minutes, opens a secure tunnel and an SSH session as iot-admin
 ```
 
-The device accepts SSH only from localhost, so the only way in is through an AWS IoT secure tunnel opened by the management station. The session checks the device's host key, pinned at enrollment. `iot-admin` has `sudo`.
+A device is never logged into by default: sshd is not enabled at boot, and it listens on localhost only. `iotctl tunnel ssh` runs the `ssh-enable` job through AWS IoT Jobs, so sshd runs only for the window you ask for (at most 120 minutes). It then opens an AWS IoT secure tunnel, the only way to reach sshd, and an SSH session that checks the device's host key, pinned at enrollment. `iot-admin` has `sudo`. When you exit, the tunnel is closed and an `ssh-disable` job stops sshd and ends the `iot-admin` sessions. If the station can't reach the device, sshd stops by itself when the window ends, and a reboot also ends it. If the device is offline, no window opens and no tunnel is created. `iotctl device check` and `diag` report whether sshd is on and until when.
+
+Most troubleshooting needs no shell. These jobs are read-only and run from a fixed list:
+
+```bash
+iotctl device diag edge-rpi-1a2b3c4d                                 # uptime, load, memory, disk, temperature, network, failed units, time sync, Greengrass, sshd
+iotctl device logs edge-rpi-1a2b3c4d --unit agent --lines 40 --level warning
+                                               # units: agent firewall firstboot ssh network time greengrass kernel
+```
+
+`logs` returns at most 60 lines, 160 characters each and about 8 KB in total, newest last. Only the listed logs can be read.
 
 In the session, a service's components run as `ggc_user` from Greengrass's work folders, and keep their data under `/var/lib/iot-services/<service>/`. `sudo journalctl -u 'ggl.*'` shows Greengrass and component logs.
 
@@ -137,7 +147,9 @@ Greengrass rollbacks never revert packages or baseline changes.
 One-off actions go to the device as AWS IoT Jobs. The device's `iot-jobs-agent` (client ID `<thing>#jobs`, the device's own certificate) accepts only jobs whose ID starts with `iotfleet-` and whose action is on its fixed list. It never runs arbitrary commands. Only the management station can create jobs.
 
 ```bash
-iotctl device check   edge-rpi-1a2b3c4d             # read-only: drift, host update, reboot_required, nucleus, OS, arch
+iotctl device check   edge-rpi-1a2b3c4d             # read-only: drift, host update, reboot_required, nucleus, OS, arch, sshd
+iotctl device diag    edge-rpi-1a2b3c4d             # read-only: uptime, load, memory, disk, temperature, network, failed units
+iotctl device logs    edge-rpi-1a2b3c4d --unit kernel --level err
 iotctl device reboot  edge-rpi-1a2b3c4d             # ◀ type edge-rpi-1a2b3c4d:reboot; waits for the next boot
 iotctl device reboot  --ring Base-Canary            # ◀ type Base-Canary:reboot; 10 per minute, stops at 20% failures
 iotctl device restart-greengrass edge-rpi-1a2b3c4d

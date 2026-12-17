@@ -12,6 +12,12 @@
 #       Reboots every device in a ring, 10 per minute; the job stops by itself
 #       if 20% of the devices (at least 2) fail. Does not wait.
 #   restart-greengrass <thing> [--confirm <thing>:restart-greengrass]
+#   diag <thing> [--wait SECONDS]
+#       Read-only health: uptime, load, memory, disk, temperature, network, failed
+#       units, time sync, Greengrass, whether sshd is on.
+#   logs <thing> --unit <agent|firewall|firstboot|ssh|network|time|greengrass|kernel>
+#           [--lines N (1-60, default 30)] [--level err|warning|notice|info] [--wait SECONDS]
+#       The last lines of one allow-listed log, newest last (about 8 KB at most).
 #   jobs <thing>                       the device's fleet jobs and their status
 #   job <job-id>                       one job: status and per-device counts
 #   cancel <job-id> [--confirm <job-id>:cancel]
@@ -25,15 +31,18 @@ source "$(cd "$(dirname "$0")/.." && pwd)/lib/common.sh"
 source "$FLEET_ROOT/lib/iot.sh"
 # shellcheck source=../lib/jobs.sh
 source "$FLEET_ROOT/lib/jobs.sh"
-usage() { sed -n '2,21s/^# \{0,1\}//p' "$0"; exit 2; }
+usage() { sed -n '2,27s/^# \{0,1\}//p' "$0"; exit 2; }
 
-opts() {   # sets WAIT, CONFIRM, RING, PROD_OK from the remaining arguments
-  WAIT="$1"; CONFIRM=""; RING=""; PROD_OK=0; shift
+opts() {   # sets WAIT, CONFIRM, RING, PROD_OK, UNIT, LINES, LEVEL from the remaining arguments
+  WAIT="$1"; CONFIRM=""; RING=""; PROD_OK=0; UNIT=""; LINES=30; LEVEL=""; shift
   while [ $# -gt 0 ]; do
     case "$1" in
       --wait) WAIT="${2:-}"; shift 2; [[ "$WAIT" =~ ^[0-9]{1,5}$ ]] || die "--wait needs seconds" ;;
       --confirm) CONFIRM="${2:-}"; shift 2 ;;
       --ring) RING="${2:-}"; shift 2 ;;
+      --unit) UNIT="${2:-}"; shift 2 ;;
+      --lines) LINES="${2:-}"; shift 2 ;;
+      --level) LEVEL="${2:-}"; shift 2 ;;
       --approve-production) PROD_OK=1; shift ;;
       *) die "unknown option $1" ;;
     esac
@@ -46,6 +55,34 @@ cmd_check() {
   local rc=0; job_run check "$thing" "$WAIT" || rc=$?
   [ "$rc" = 0 ] || exit 1
   job_details "$JOB_ID" "$thing" | awk -F'\t' '{printf "%-22s %s\n", $1":", $2}'
+}
+
+cmd_diag() {
+  local thing="${1:-}"; shift || usage
+  opts 300 "$@"; need_enrolled "$thing"
+  local rc=0; job_run diag "$thing" "$WAIT" || rc=$?
+  [ "$rc" = 0 ] || exit 1
+  job_details "$JOB_ID" "$thing" | awk -F'\t' '{printf "%-14s %s\n", $1":", $2}'
+}
+
+cmd_logs() {
+  local thing="${1:-}"; shift || usage
+  opts 300 "$@"; need_enrolled "$thing"
+  grep -qw -- "$UNIT" <<<"$LOG_UNITS" && [ -n "$UNIT" ] || die "--unit must be one of: $LOG_UNITS"
+  [[ "$LINES" =~ ^[0-9]+$ ]] && [ "$LINES" -ge 1 ] && [ "$LINES" -le 60 ] || die "--lines must be 1-60"
+  case "$LEVEL" in ""|err|warning|notice|info) ;; *) die "--level must be err, warning, notice or info" ;; esac
+  local doc; doc="$(mktemp)"
+  python3 -I -c 'import json,sys; d={"action":"logs","unit":sys.argv[1],"lines":int(sys.argv[2])}
+if sys.argv[3]: d["level"]=sys.argv[3]
+json.dump(d, open(sys.argv[4],"w"))' "$UNIT" "$LINES" "$LEVEL" "$doc"
+  local rc=0; job_run logs "$thing" "$WAIT" "$doc" || rc=$?
+  rm -f "$doc"
+  [ "$rc" = 0 ] || exit 1
+  local i part
+  for i in 1 2 3 4 5 6 7 8; do
+    part="$(job_detail "$JOB_ID" "$thing" "log_$i")"
+    [ -z "$part" ] || printf '%s\n' "$part"
+  done
 }
 
 cmd_reboot() {
@@ -104,6 +141,8 @@ cmd_cancel() {
 cmd="${1:-}"; shift || usage
 case "$cmd" in
   check) cmd_check "$@" ;;
+  diag) cmd_diag "$@" ;;
+  logs) cmd_logs "$@" ;;
   reboot) cmd_reboot "$@" ;;
   restart-greengrass) cmd_restart_greengrass "$@" ;;
   jobs) cmd_jobs "$@" ;;

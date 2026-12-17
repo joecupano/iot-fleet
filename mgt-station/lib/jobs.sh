@@ -7,7 +7,9 @@
 # with that prefix and an action from its allow-list. Greengrass deployments are
 # jobs too, in their own namespace; these helpers never touch them.
 
-JOB_ACTIONS="check reboot restart-greengrass rotate-csr rotate-activate rotate-rollback rotate-finalize"
+JOB_ACTIONS="check diag logs ssh-enable ssh-disable reboot restart-greengrass rotate-csr rotate-activate rotate-rollback rotate-finalize"
+LOG_UNITS="agent firewall firstboot ssh network time greengrass kernel"      # what the device agent will read
+SSH_MAX_MINUTES=120
 JOB_ID_RE='^iotfleet-[A-Za-z0-9_-]{1,55}$'
 JOB_TERMINAL="SUCCEEDED FAILED REJECTED TIMED_OUT CANCELED REMOVED NONE"
 JOB_POLL="${FLEET_POLL_SLEEP:-10}"         # seconds between status polls (tests: 0)

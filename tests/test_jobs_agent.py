@@ -39,7 +39,8 @@ class FakeSystem:
         self.calls.append((cmd, data))
         name = os.path.basename(cmd[0])
         key = f"{name} {cmd[1]}" if len(cmd) > 1 else name
-        return self.results.get(key, self.results.get(name, (0, "", "")))
+        full = " ".join((name,) + cmd[1:])
+        return self.results.get(full, self.results.get(key, self.results.get(name, (0, "", ""))))
 
     def boot_id(self):
         return self.boot
@@ -118,6 +119,105 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(d["packages_sha256"], "b" * 64)          # the live state, from edge-host-prep package-state
         self.assertEqual((d["os"], d["arch"], d["boot_id"]), ("ubuntu:24.04", "aarch64", "boot-1"))
         self.assertTrue(all(isinstance(v, str) and len(v) <= 1000 for v in d.values()))
+
+    def test_ssh_is_off_until_a_job_opens_a_window(self):
+        self.sys.results["systemctl is-active"] = (3, "inactive\n", "")
+        self.sys.results["edge-host-prep check"] = (0, "", "")
+        self.job("iotfleet-check-1", {"action": "check"})
+        self.assertEqual(self.updates("iotfleet-check-1")[0]["statusDetails"]["ssh"], "off")
+        self.job("iotfleet-ssh-enable-1", {"action": "ssh-enable", "minutes": 15})
+        (u,) = self.updates("iotfleet-ssh-enable-1")
+        self.assertEqual(u["status"], "SUCCEEDED")
+        self.assertEqual((u["statusDetails"]["ssh"], u["statusDetails"]["ssh_user"]), ("on", "iot-admin"))
+        cmds = [c for c, _ in self.sys.calls]
+        self.assertIn(("systemctl", "start", "ssh.service"), cmds)
+        timer = next(c for c in cmds if c[0] == "systemd-run")
+        self.assertIn("--on-active=15m", timer)
+        self.assertEqual(timer[-2:], (self.m.SELF, "ssh-close"))          # the window ends by itself
+        self.assertLess(cmds.index(("systemctl", "start", "ssh.service")), cmds.index(timer))
+        # while the window is open, check and diag say so, with its end
+        self.sys.results["systemctl is-active"] = (0, "active\n", "")
+        self.job("iotfleet-check-2", {"action": "check"})
+        self.assertTrue(self.updates("iotfleet-check-2")[0]["statusDetails"]["ssh"].startswith("on until 20"))
+
+    def test_ssh_window_is_bounded_and_never_left_without_its_timer(self):
+        for bad in (0, 121, -5, "30", 1.5, True, None):
+            self.job("iotfleet-ssh-enable-2", {"action": "ssh-enable", "minutes": bad})
+            self.agent.done.clear()
+        self.assertEqual({u["status"] for u in self.updates("iotfleet-ssh-enable-2")}, {"REJECTED"})
+        self.assertFalse([c for c, _ in self.sys.calls if "start" in c])
+        # sshd that cannot start: failed, no timer
+        self.sys.results["systemctl start"] = (1, "", "Failed to start ssh.service")
+        self.job("iotfleet-ssh-enable-3", {"action": "ssh-enable"})
+        self.assertEqual(self.updates("iotfleet-ssh-enable-3")[-1]["status"], "FAILED")
+        self.assertFalse([c for c, _ in self.sys.calls if c[0] == "systemd-run"])
+        # a timer that cannot be scheduled: sshd is stopped again, never left open
+        self.sys.results["systemctl start"] = (0, "", "")
+        self.sys.results["systemd-run"] = (1, "", "no bus")
+        self.sys.calls.clear()
+        self.job("iotfleet-ssh-enable-4", {"action": "ssh-enable"})
+        self.assertEqual(self.updates("iotfleet-ssh-enable-4")[-1]["status"], "FAILED")
+        cmds = [c for c, _ in self.sys.calls]
+        self.assertIn(("systemctl", "stop", "ssh.service"), cmds)
+        self.assertIn(("loginctl", "terminate-user", "iot-admin"), cmds)
+
+    def test_ssh_disable_and_the_timer_both_end_sessions(self):
+        self.job("iotfleet-ssh-enable-5", {"action": "ssh-enable"})
+        self.job("iotfleet-ssh-disable-1", {"action": "ssh-disable"})
+        self.assertEqual(self.updates("iotfleet-ssh-disable-1")[-1]["statusDetails"], {"ssh": "off"})
+        self.assertFalse(os.path.exists(f"{self.t}/state/ssh-until"))
+        self.sys.calls.clear()
+        self.m.close_ssh(self.sys, f"{self.t}/state")          # what `iot-jobs-agent ssh-close` runs
+        cmds = [c for c, _ in self.sys.calls]
+        for want in (("systemctl", "stop", "ssh.service"), ("systemctl", "stop", "ssh.socket"),
+                     ("loginctl", "terminate-user", "iot-admin")):
+            self.assertIn(want, cmds)
+
+    def test_diag_is_read_only_and_reports_health(self):
+        r = self.sys.results
+        r["uptime"] = (0, "up 3 hours, 2 minutes\n", "")
+        r["cat /proc/loadavg"] = (0, "0.10 0.20 0.30 1/200 999\n", "")
+        r["free"] = (0, "              total        used        free\nMem:           3900        1200        2000\nSwap: 0 0 0\n", "")
+        r["df"] = (0, "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/root 29000000 9000000 20000000 31% /\n", "")
+        r["cat /sys/class/thermal/thermal_zone0/temp"] = (0, "48312\n", "")
+        r["ip"] = (0, "lo UNKNOWN 127.0.0.1/8\neth0 UP 192.168.7.20/24 fe80::1/64\n", "")
+        r["systemctl --failed"] = (0, "iot-growfs.service loaded failed failed Grow\n", "")
+        r["timedatectl"] = (0, "yes\n", "")
+        r["systemctl is-active"] = (3, "inactive\n", "")
+        r["systemctl is-active greengrass-lite.target"] = (0, "active\n", "")
+        self.job("iotfleet-diag-1", {"action": "diag"})
+        (u,) = self.updates("iotfleet-diag-1")
+        d = u["statusDetails"]
+        self.assertEqual(u["status"], "SUCCEEDED")
+        self.assertEqual((d["uptime"], d["load"]), ("up 3 hours, 2 minutes", "0.10 0.20 0.30"))
+        self.assertEqual((d["memory"], d["disk"]), ("1200 of 3900 MB used", "31% used, 19531 MB free on /"))
+        self.assertEqual((d["temperature"], d["network"]), ("48.3 C", "eth0 UP 192.168.7.20/24"))
+        self.assertEqual((d["failed_units"], d["time_sync"], d["greengrass"], d["ssh"]), ("iot-growfs.service", "yes", "active", "off"))
+        # nothing that changes the host was run
+        for cmd, _ in self.sys.calls:
+            self.assertNotIn(cmd[0], ("systemctl start", "reboot", "shutdown", "systemd-run"))
+            self.assertFalse(cmd[0] == "systemctl" and cmd[1] in ("start", "stop", "restart", "enable", "disable"))
+
+    def test_logs_reads_only_allow_listed_units_with_bounded_output(self):
+        for doc in ({"unit": "../../etc/shadow"}, {"unit": "agent; id"}, {"unit": "agent", "lines": 61},
+                    {"unit": "agent", "lines": 0}, {"unit": "agent", "level": "debug"}, {}):
+            self.job("iotfleet-logs-1", {"action": "logs", **doc})
+            self.agent.done.clear()
+        self.assertEqual({u["status"] for u in self.updates("iotfleet-logs-1")}, {"REJECTED"})
+        self.assertFalse([c for c, _ in self.sys.calls if c[0] == "journalctl"])
+        lines = "\n".join(f"2026-12-17T10:{i % 60:02d}:00+0000 edge iot-jobs-agent[1]: line {i} " + "x" * 100 for i in range(60))
+        self.sys.results["journalctl"] = (0, "-- Logs begin --\n" + lines + "\n", "")
+        self.job("iotfleet-logs-2", {"action": "logs", "unit": "greengrass", "lines": 60, "level": "warning"})
+        (u,) = self.updates("iotfleet-logs-2")
+        d = u["statusDetails"]
+        (cmd, _), = [c for c in self.sys.calls if c[0][0] == "journalctl"]
+        self.assertEqual(cmd[-6:], ("-n", "60", "-u", "ggl.*", "-p", "warning"))
+        self.assertEqual(u["status"], "SUCCEEDED")
+        keys = sorted(k for k in d if k.startswith("log_"))
+        self.assertTrue(keys and len(keys) <= 8)
+        self.assertTrue(all(len(v) <= 1000 for v in d.values()))
+        self.assertTrue(d["log_%d" % len(keys)].rstrip().endswith("x" * 100))          # the newest lines are kept
+        self.assertNotIn("Logs begin", "".join(d[k] for k in keys))
 
     def test_reboot_completes_after_the_next_boot(self):
         self.job("iotfleet-reboot-1", {"action": "reboot"})

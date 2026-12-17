@@ -52,7 +52,7 @@ The station CA and the Roles Anywhere CA are two separate CAs, both on the manag
 | root (management station) | `/etc/iot-fleet/private` (0700) | the station CA key and the Roles Anywhere CA key | signing the management station's own certificates, daily if due ([certificate renewal](DEVICE-MANAGEMENT.md#certificates-on-the-management-station)) |
 | `IoTFleetStationRole` | AWS IAM | — | least-privilege fleet operations (`workstation/build/policies/station.json`) |
 | Device certificate | device `/etc/greengrass/device.key` | private key generated on the device | AWS IoT Core, Greengrass, the device role (own S3 prefix) |
-| `iot-admin` (Pi) | Device | the management station's public key only | SSH from localhost (secure tunnel), `sudo` |
+| `iot-admin` (Pi) | Device | the management station's public key only | SSH from localhost (secure tunnel) while sshd is on, `sudo`. sshd is off unless an `ssh-enable` job opened a window of at most 120 minutes |
 | Enrollment token | Pi boot partition, NUC EFI partition or `IOT-TOKEN` stick, then the device's private state | one-time secret; the management station keeps only hashes | the first MQTT/TLS login to the management station |
 
 ## Security notes

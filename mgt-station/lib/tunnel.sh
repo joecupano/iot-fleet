@@ -2,7 +2,9 @@
 # SSH to a device over an AWS IoT secure tunnel (MQTT/TLS signalling, TLS
 # WebSocket data path). The device side is the aws.greengrass.SecureTunneling
 # component, which starts localproxy in destination mode to localhost:22 when
-# IoT Core notifies it on $aws/things/<thing>/tunnels/notify.
+# IoT Core notifies it on $aws/things/<thing>/tunnels/notify. The device's sshd is
+# off by default: ops/tunnel.sh first runs the ssh-enable job, which starts it for
+# a bounded window, and ends the window when the shell ends.
 #
 # Trust chain for every connection:
 #   - AWS IoT secure tunnel, opened by an authenticated operator, bound to one thing
@@ -15,6 +17,9 @@
 # FLEET_LOCALPROXY to its path.
 
 TUNNEL_MINUTES="${TUNNEL_MINUTES:-30}"
+# What runs when the shell ends (default: close the tunnel). ops/tunnel.sh also ends the device's
+# shell window; the hook is named here so tunnel_open's EXIT trap does not replace it.
+TUNNEL_EXIT_HOOK="${TUNNEL_EXIT_HOOK:-tunnel_close}"
 DEVICE_USER=iot-admin
 
 ssh_dir()          { state_dir ssh; }
@@ -64,7 +69,7 @@ tunnel_open() {
   command -v "$lp" >/dev/null || die "localproxy not found (install it or set FLEET_LOCALPROXY)"
   [ -n "$(pinned_host_key "$thing")" ] || die "no pinned SSH host key for $thing (enroll it with --ssh-host-key)"
   TUNNEL_TMP="$(mktemp -d)"; chmod 700 "$TUNNEL_TMP"
-  trap tunnel_close EXIT
+  trap "$TUNNEL_EXIT_HOOK" EXIT
   trap 'exit 130' INT TERM
   read -r TUNNEL_ID token < <(aws iotsecuretunneling open-tunnel \
       --description "iot-fleet ssh $thing" \

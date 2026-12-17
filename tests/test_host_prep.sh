@@ -106,7 +106,9 @@ test_apply_builds_single_account_station_only_baseline() {
   ! grep -qE 'wifis|access-points' "$np" || fail "netplan configures WiFi"
   grep -q 'use-dns: false' "$np"
   [ -f "$(f /etc/resolv.conf)" ] && [ ! -L "$(f /etc/resolv.conf)" ] || fail "resolv.conf is not a plain file"
-  grep -qx 'systemctl disable ssh.socket systemd-resolved.service' "$FLEET_SYSRUN_LOG"
+  # sshd is off: never enabled at boot, only started by an ssh-enable job
+  grep -qx 'systemctl disable ssh.service ssh.socket systemd-resolved.service' "$FLEET_SYSRUN_LOG"
+  ! grep -E '^systemctl enable' "$FLEET_SYSRUN_LOG" | grep -qE 'ssh\.(service|socket)' || fail "sshd is enabled at boot"
   grep -qx 'systemctl mask systemd-resolved.service' "$FLEET_SYSRUN_LOG"
   # nothing that reconfigures the device behind HostUpdate
   grep -qx 'purge cloud-init snapd unattended-upgrades wpasupplicant network-manager modemmanager' "$FLEET_SYSRUN_LOG"
@@ -127,7 +129,7 @@ test_apply_builds_single_account_station_only_baseline() {
   # the jobs agent starts only once enrolled (iot-firstboot enables it)
   grep -qx 'ConditionPathExists=/var/lib/iot-fleet-device/enrolled' "$(f /etc/systemd/system/iot-jobs-agent.service)"
   cmp -s "$(f /usr/local/sbin/iot-jobs-agent)" <(bash "$HP" show-file iot-jobs-agent) || fail "jobs agent not installed"
-  grep -qx 'systemctl enable iot-firewall.service iot-firewall-refresh.timer iot-hostkey.service iot-growfs.service ssh.service iot-staged-upgrade.service' "$FLEET_SYSRUN_LOG"
+  grep -qx 'systemctl enable iot-firewall.service iot-firewall-refresh.timer iot-hostkey.service iot-growfs.service iot-staged-upgrade.service' "$FLEET_SYSRUN_LOG"
   grep -qx 'HostKey /etc/ssh/ssh_host_ed25519_key' "$(f /etc/ssh/sshd_config.d/10-iot-fleet.conf)"
   grep -qx 'ConditionPathExists=!/var/lib/iot-fleet-device/enrolled' "$(f /etc/systemd/system/iot-firstboot.service)"
   grep -qx 'RestartPreventExitStatus=3' "$(f /etc/systemd/system/iot-firstboot.service)"

@@ -28,14 +28,18 @@
 #                    the station, by IP (DNS, NTP, enrollment MQTT/TLS, TLS
 #                    pass-through to AWS). The station is the only DNS and NTP
 #                    server; no DNS is ever sent anywhere else, not even at first boot.
-#         ssh        sshd on localhost only, key-only, AllowUsers iot-admin
+#         ssh        sshd on localhost only, key-only, AllowUsers iot-admin, and OFF:
+#                    not enabled at boot. The fleet's ssh-enable job starts it for a
+#                    bounded window (the station then opens the secure tunnel) and it
+#                    stops itself when the window ends or on reboot
 #         first boot iot-firstboot: key + CSR + SSH host key, enrollment over
 #                    MQTT/TLS with the one-time token (boot partition, EFI
 #                    partition or a USB stick labelled IOT-TOKEN); iot-growfs
 #                    grows the root filesystem once
 #         jobs       iot-jobs-agent (after enrollment): runs the fleet's own AWS
-#                    IoT Jobs (check, reboot, restart-greengrass, certificate
-#                    rotation) from an allow-list; no arbitrary commands
+#                    IoT Jobs (check, diag, logs, ssh-enable, ssh-disable, reboot,
+#                    restart-greengrass, certificate rotation) from an allow-list;
+#                    no arbitrary commands
 #         hardware   for components (ggc_user): USB devices (plugdev), USB serial
 #                    (dialout), BlueZ (bluetooth), WiFi scan results through
 #                    sudo iot-wifi scan; /var/lib/iot-services (ggc_user, 0750)
@@ -62,7 +66,7 @@
 set -euo pipefail
 umask 022
 
-HOST_PREP_VERSION=6
+HOST_PREP_VERSION=7
 ROOT="${FLEET_HOST_ROOT:-}"            # tests: fake filesystem root
 SKIP_SYSTEM="${FLEET_SKIP_SYSTEM:-0}"  # tests: log system commands instead of running them
 # The baseline contract for components: these libraries and tools are always present.
@@ -760,6 +764,14 @@ namespace) or answered REJECTED. There is no way to run an arbitrary command.
 
   check               host baseline drift, host update state, pending reboot,
                       nucleus version, OS and arch, reported in statusDetails
+  diag                read-only health: uptime, load, memory, disk, temperature,
+                      network, failed units, time sync, Greengrass, sshd
+  logs                the last lines of one allow-listed log (agent, firewall,
+                      firstboot, ssh, network, time, greengrass, kernel)
+  ssh-enable          start sshd for {"minutes": 1-120} (default 30); it stops
+                      itself then. sshd is not enabled at boot, so a reboot also
+                      closes the window. The station opens the tunnel after this
+  ssh-disable         stop sshd now and end the iot-admin sessions
   reboot              IN_PROGRESS, reboot; SUCCEEDED after the next boot
   restart-greengrass  restart Greengrass nucleus lite
   rotate-csr          new key (stays here); the CSR goes back in statusDetails
@@ -785,7 +797,22 @@ ROTATE = R + "/usr/local/sbin/iot-rotate-device"
 GG_SERVICE = os.environ.get("FLEET_GG_SERVICE", "greengrass-lite.target")
 THING_RE = re.compile(r"^edge-(rpi|nuc)-[0-9a-f]{8}$")
 JOB_RE = re.compile(r"^iotfleet-[A-Za-z0-9_-]{1,55}$")
-ACTIONS = ("check", "reboot", "restart-greengrass", "rotate-csr", "rotate-activate", "rotate-rollback", "rotate-finalize")
+ACTIONS = ("check", "diag", "logs", "ssh-enable", "ssh-disable", "reboot", "restart-greengrass",
+           "rotate-csr", "rotate-activate", "rotate-rollback", "rotate-finalize")
+SELF = R + "/usr/local/sbin/iot-jobs-agent"
+SSH_USER = "iot-admin"
+SSH_MAX_MINUTES = 120
+SSH_UNITS = ("ssh.service", "ssh.socket")
+SSH_CLOSE_UNIT = "iot-ssh-close"
+SSH_UNTIL = "ssh-until"          # in the agent's state directory
+# logs: the name a job may ask for -> journalctl arguments. Nothing else is readable.
+LOG_UNITS = {"agent": ("-u", "iot-jobs-agent"), "firewall": ("-u", "iot-firewall-refresh"),
+             "firstboot": ("-u", "iot-firstboot"), "ssh": ("-u", "ssh"), "network": ("-u", "systemd-networkd"),
+             "time": ("-u", "chrony"), "greengrass": ("-u", "ggl.*"), "kernel": ("-k",)}
+LOG_LEVELS = ("err", "warning", "notice", "info")
+LOG_MAX_LINES = 60
+LOG_LINE_MAX = 160
+LOG_KEYS = 8               # log_1 .. log_8, each a statusDetails value of at most DETAIL_MAX characters
 CERT_RE = re.compile(r"^-----BEGIN CERTIFICATE-----\n[A-Za-z0-9+/=\n]{100,4000}-----END CERTIFICATE-----\n?$")
 DETAIL_MAX = 1000          # AWS IoT Jobs: statusDetails values are short strings
 
@@ -844,6 +871,18 @@ class System:
 
     def arch(self):
         return os.uname().machine
+
+
+def close_ssh(system, state=STATE):
+    """End the shell window: stop sshd and the iot-admin sessions. Also run by the window's own timer."""
+    system.run("systemctl", "stop", SSH_CLOSE_UNIT + ".timer")
+    for u in SSH_UNITS:
+        system.run("systemctl", "stop", u)
+    system.run("loginctl", "terminate-user", SSH_USER)
+    try:
+        os.unlink(f"{state}/{SSH_UNTIL}")
+    except OSError:
+        pass
 
 
 class Agent:
@@ -930,7 +969,105 @@ class Agent:
             "os": f"{osr.get('ID', '')}:{osr.get('VERSION_ID', '')}",
             "arch": self.sys.arch(),
             "boot_id": self.sys.boot_id(),
+            "ssh": self.ssh_state(),
         })
+
+    # ---- shell window: sshd is off unless a job opened it
+    def ssh_active(self):
+        return self.sys.run("systemctl", "is-active", "--quiet", SSH_UNITS[0])[0] == 0
+
+    def do_ssh_enable(self, job, doc):
+        minutes = doc.get("minutes", 30)
+        if isinstance(minutes, bool) or not isinstance(minutes, int) or not 1 <= minutes <= SSH_MAX_MINUTES:
+            self.update(job, "REJECTED", {"reason": f"minutes must be 1-{SSH_MAX_MINUTES}"})
+            return
+        self.sys.run("systemctl", "stop", SSH_CLOSE_UNIT + ".timer")          # a new window replaces the old
+        rc, out, err = self.sys.run("systemctl", "start", SSH_UNITS[0])
+        if rc != 0:
+            self.update(job, "FAILED", {"reason": (err or out).strip() or "sshd did not start"})
+            return
+        until = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + minutes * 60))
+        rc, out, err = self.sys.run("systemd-run", f"--unit={SSH_CLOSE_UNIT}", f"--on-active={minutes}m", "--collect",
+                                    "--description=close the iot-fleet shell window", SELF, "ssh-close")
+        if rc != 0:          # never leave sshd running without its timer
+            self.close_ssh()
+            self.update(job, "FAILED", {"reason": "could not schedule the end of the window: " + ((err or out).strip() or f"exit {rc}")})
+            return
+        with open(f"{self.state}/{SSH_UNTIL}", "w") as fh:
+            fh.write(until + "\n")
+        self.update(job, "SUCCEEDED", {"ssh": "on", "ssh_until": until, "ssh_user": SSH_USER})
+
+    def close_ssh(self):
+        close_ssh(self.sys, self.state)
+
+    def do_ssh_disable(self, job, doc):
+        self.close_ssh()
+        self.update(job, "SUCCEEDED", {"ssh": "off"})
+
+    def ssh_state(self):
+        if not self.ssh_active():
+            return "off"
+        try:
+            return "on until " + open(f"{self.state}/{SSH_UNTIL}", encoding="utf-8").read().strip()
+        except OSError:
+            return "on"
+
+    # ---- read-only diagnostics
+    def do_diag(self, job, doc):
+        def out(*cmd):
+            rc, o, _ = self.sys.run(*cmd)
+            return o.strip() if rc == 0 else ""
+        mem = next((l.split() for l in out("free", "-m").splitlines() if l.startswith("Mem:")), [])
+        df = next((l.split() for l in out("df", "-Pk", "/").splitlines()[1:2]), [])
+        temp = out("cat", "/sys/class/thermal/thermal_zone0/temp")
+        nets = [" ".join(l.split()[:3]) for l in out("ip", "-br", "addr").splitlines() if l.split()[:1] != ["lo"]]
+        failed = [l.split()[0] for l in out("systemctl", "--failed", "--no-legend", "--plain").splitlines() if l.split()]
+        gg = out("systemctl", "is-active", GG_SERVICE) or self.sys.run("systemctl", "is-active", GG_SERVICE)[1].strip() or "unknown"
+        self.update(job, "SUCCEEDED", {
+            "uptime": out("uptime", "-p") or "unknown",
+            "load": " ".join(out("cat", "/proc/loadavg").split()[:3]) or "unknown",
+            "memory": f"{mem[2]} of {mem[1]} MB used" if len(mem) > 2 else "unknown",
+            "disk": f"{df[4]} used, {int(df[3]) // 1024} MB free on /" if len(df) > 4 and df[3].isdigit() else "unknown",
+            "temperature": f"{int(temp) / 1000:.1f} C" if temp.isdigit() else "unknown",
+            "network": "; ".join(nets) or "none",
+            "failed_units": " ".join(failed) or "none",
+            "time_sync": "yes" if out("timedatectl", "show", "-p", "NTPSynchronized", "--value") == "yes" else "no",
+            "greengrass": gg,
+            "ssh": self.ssh_state(),
+        })
+
+    def do_logs(self, job, doc):
+        unit, level, lines = doc.get("unit"), doc.get("level"), doc.get("lines", 30)
+        if unit not in LOG_UNITS:
+            self.update(job, "REJECTED", {"reason": f"unit must be one of: {' '.join(sorted(LOG_UNITS))}"})
+            return
+        if level is not None and level not in LOG_LEVELS:
+            self.update(job, "REJECTED", {"reason": f"level must be one of: {' '.join(LOG_LEVELS)}"})
+            return
+        if isinstance(lines, bool) or not isinstance(lines, int) or not 1 <= lines <= LOG_MAX_LINES:
+            self.update(job, "REJECTED", {"reason": f"lines must be 1-{LOG_MAX_LINES}"})
+            return
+        cmd = ["journalctl", "--no-pager", "-o", "short-iso", "-n", str(lines), *LOG_UNITS[unit]]
+        if level:
+            cmd += ["-p", level]
+        rc, o, e = self.sys.run(*cmd)
+        if rc != 0:
+            self.update(job, "FAILED", {"reason": (e or o).strip() or f"exit {rc}"})
+            return
+        text = [short(l)[:LOG_LINE_MAX] for l in o.splitlines() if l.strip() and not l.startswith("-- ")]
+        chunks, cur, truncated = [], "", False
+        for l in text:                       # whole lines per value, newest last
+            if len(cur) + len(l) + 1 > DETAIL_MAX - 20:
+                chunks.append(cur); cur = ""
+            cur += l + "\n"
+        if cur:
+            chunks.append(cur)
+        if len(chunks) > LOG_KEYS:
+            chunks, truncated = chunks[-LOG_KEYS:], True      # keep the newest
+        details = {"unit": unit, "lines": str(len(text)), "truncated": "yes" if truncated else "no"}
+        for i, c in enumerate(chunks, 1):
+            details[f"log_{i}"] = c
+        self.update(job, "SUCCEEDED", details)
 
     def do_reboot(self, job, doc):
         boot = self.sys.boot_id()
@@ -984,6 +1121,9 @@ class Agent:
 
 
 def main():
+    if sys.argv[1:] == ["ssh-close"]:          # run by the window's timer (systemd-run, see do_ssh_enable)
+        close_ssh(System())
+        return 0
     import queue, ssl, threading
     import paho.mqtt.client as mqtt
     c = gg_conf()
@@ -1281,13 +1421,13 @@ cmd_check() {
     [ "$(passwd -S "$MGR" 2>/dev/null | awk '{print $2}')" = L ] || { echo "$MGR password not locked"; drift=1; }
     for g in "${GROUPS_GGC[@]}"; do id -nG ggc_user 2>/dev/null | grep -qw "$g" || { echo "ggc_user missing or not in $g"; drift=1; }; done
     [ "$(stat -c %U:%G "$SERVICE_DATA" 2>/dev/null)" = ggc_user:ggc_group ] || { echo "$SERVICE_DATA not owned by ggc_user:ggc_group"; drift=1; }
-    for u in iot-firewall.service iot-firewall-refresh.timer iot-hostkey.service ssh.service iot-staged-upgrade.service; do
+    for u in iot-firewall.service iot-firewall-refresh.timer iot-hostkey.service iot-staged-upgrade.service; do
       systemctl is-enabled --quiet "$u" 2>/dev/null || { echo "$u not enabled"; drift=1; }
     done
     if [ -e "$ROOT/var/lib/iot-fleet-device/enrolled" ]; then
       systemctl is-enabled --quiet iot-jobs-agent.service 2>/dev/null || { echo "iot-jobs-agent.service not enabled"; drift=1; }
     fi
-    for u in ssh.socket systemd-resolved.service; do
+    for u in ssh.service ssh.socket systemd-resolved.service; do
       ! systemctl is-enabled --quiet "$u" 2>/dev/null || { echo "$u is enabled"; drift=1; }
     done
     [ "$IMAGE_MODE" = 1 ] || nft list table inet iotfw >/dev/null 2>&1 || { echo "firewall table inet iotfw not loaded"; drift=1; }
@@ -1452,8 +1592,8 @@ cmd_apply() {
 
   # ---- services
   local gg_svc; gg_svc="$(kv "$ROOT$CONF_DIR/station.conf" GG_SERVICE)"; gg_svc="${gg_svc:-greengrass-lite.target}"
-  sysrun systemctl enable iot-firewall.service iot-firewall-refresh.timer iot-hostkey.service iot-growfs.service ssh.service iot-staged-upgrade.service
-  sysrun systemctl disable ssh.socket systemd-resolved.service
+  sysrun systemctl enable iot-firewall.service iot-firewall-refresh.timer iot-hostkey.service iot-growfs.service iot-staged-upgrade.service
+  sysrun systemctl disable ssh.service ssh.socket systemd-resolved.service   # sshd runs only inside an ssh-enable window
   sysrun systemctl mask systemd-resolved.service
   if [ -e "$ROOT/var/lib/iot-fleet-device/enrolled" ]; then
     sysrun systemctl disable iot-firstboot.service
@@ -1468,7 +1608,7 @@ cmd_apply() {
   runtime /usr/local/sbin/iot-firewall-refresh
   if [ "$IMAGE_MODE" != 1 ]; then
     sysrun sshd -t || die "sshd configuration invalid"
-    sysrun systemctl reload ssh
+    sysrun systemctl try-reload-or-restart ssh.service     # only if a window is open
     sysrun systemctl daemon-reload
   fi
   cmd_check

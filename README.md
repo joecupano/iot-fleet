@@ -27,8 +27,8 @@ flowchart LR
     end
     subgraph H["Host baseline (edge/host-prep.sh)"]
       FB["iot-firstboot"]
-      JA["iot-jobs-agent<br/>check · reboot · rotate"]
-      SSHD["sshd (localhost only)<br/>iot-admin"]
+      JA["iot-jobs-agent<br/>check · diag · logs · reboot · rotate<br/>ssh-enable · ssh-disable"]
+      SSHD["sshd: off, opened by a job<br/>for a bounded window<br/>(localhost only, iot-admin)"]
       NOUP["no package sources<br/>update timers masked"]
       FW[["nftables: inbound dropped<br/>outbound to management station only"]]
     end
