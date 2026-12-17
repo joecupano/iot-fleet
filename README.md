@@ -81,7 +81,7 @@ flowchart LR
 | Add a workstation to an existing deployment, or replace one | [docs/ADD-WORKSTATION.md](docs/ADD-WORKSTATION.md) |
 | Understand the security model: keys, certificates, AWS roles and who trusts whom | [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md) |
 | See how the project uses PKI | [docs/CREDENTIAL.md](docs/CREDENTIAL.md) |
-| Look after running devices: host updates, device actions, certificates, retirement | [docs/DEVICE-MANAGEMENT.md](docs/DEVICE-MANAGEMENT.md) |
+| Update running devices: package change sets, the host baseline, nucleus lite | [docs/HOST-UPDATES.md](docs/HOST-UPDATES.md) |
 | Release platform components and stage them through the rings | See the `management-station` branch's release-management guide |
 | Change the code and test it | [docs/TESTING.md](docs/TESTING.md) |
 | Fix an error during setup | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) |

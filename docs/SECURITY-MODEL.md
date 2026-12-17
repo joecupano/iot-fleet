@@ -49,7 +49,7 @@ The station CA and the Roles Anywhere CA are two separate CAs, both on the manag
 |---|---|---|---|
 | Person (for example `alice`) | management station, own account | nothing secret | `iotctl` through `sudo -u iot-fleet`; every command is logged with the name |
 | `iot-fleet` (management station service account) | `/var/lib/iot-fleet` (0700) | device SSH key, broker login, Roles Anywhere client key (if used), enrollment state | all AWS calls (short-lived role credentials) and all device sessions |
-| root (management station) | `/etc/iot-fleet/private` (0700) | the station CA key and the Roles Anywhere CA key | signing the management station's own certificates, daily if due ([certificate renewal](DEVICE-MANAGEMENT.md#certificates-on-the-management-station)) |
+| root (management station) | `/etc/iot-fleet/private` (0700) | the station CA key and the Roles Anywhere CA key | signing the management station's own certificates, daily if due (certificate renewal (`management-station` branch docs)) |
 | `IoTFleetStationRole` | AWS IAM | — | least-privilege fleet operations (`workstation/build/policies/station.json`) |
 | Device certificate | device `/etc/greengrass/device.key` | private key generated on the device | AWS IoT Core, Greengrass, the device role (own S3 prefix) |
 | `iot-admin` (Pi) | Device | the management station's public key only | SSH from localhost (secure tunnel), `sudo` |
@@ -86,7 +86,7 @@ The station CA and the Roles Anywhere CA are two separate CAs, both on the manag
 **Network**
 
 - **The management station is each device's only peer.** The device drops all inbound traffic and sends traffic only to the management station, by IP, on TCP 443/8443/8883/8884 and UDP 53/123, from its first boot ([DEVICE-SETUP.md](DEVICE-SETUP.md#network-at-first-boot)).
-- **Devices never start an update or fetch a package.** They have no package sources, and Ubuntu's update timers are masked. Every package change is a change set built on the workstation and pushed in the HostUpdate component through Greengrass ([DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md#package-change-sets)).
+- **Devices never start an update or fetch a package.** They have no package sources, and Ubuntu's update timers are masked. Every package change is a change set built on the workstation and pushed in the HostUpdate component through Greengrass ([DEVICE-MANAGEMENT.md](HOST-UPDATES.md#package-change-sets)).
 - **The management station's DNS answers only AWS names.** Its TLS pass-through accepts only the device networks and the allow-listed AWS hostnames, with S3 limited to the fleet's two buckets and the AWS-owned Greengrass artifact buckets you list in `DEVICE_EXTRA_BUCKETS`. Every name a device asks for is logged in `/var/log/nginx/iot-fleet-stream.log`; refused ones show the upstream `invalid.invalid`.
 - **The pass-through never decrypts.** It forwards the encrypted connection unchanged, so the management station can route AWS traffic and log the hostnames, but cannot read or forge it.
 

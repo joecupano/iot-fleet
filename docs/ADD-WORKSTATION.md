@@ -54,7 +54,7 @@ sudo adduser alice
 sudo usermod -aG iot-management alice          # alice logs out and back in before this applies
 ```
 
-([DEVICE-MANAGEMENT.md, Administrators](DEVICE-MANAGEMENT.md#administrators) covers adding and removing them.)
+The `management-station` branch's device-management guide covers adding and removing administrators.
 
 ### 4. Check that it works
 

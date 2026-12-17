@@ -102,12 +102,12 @@ The device key is created on the device. The station's job is to decide, with a 
 
 | Credential | Issued | Renewed or rotated | Revoked or withdrawn |
 |---|---|---|---|
-| Station CA | first `install.sh` | not renewed within its 10 years. Replacing it means building new images; enrolled devices don't use it ([DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md#management-station-key-or-ca-change)) | rebuild images and stop using the old ones. `install.sh` refuses to create a new CA if the key is lost but the certificate exists |
+| Station CA | first `install.sh` | not renewed within its 10 years. Replacing it means building new images; enrolled devices don't use it (the `management-station` branch's device-management guide) | rebuild images and stop using the old ones. `install.sh` refuses to create a new CA if the key is lost but the certificate exists |
 | Broker certificate | `install.sh` | **automatic**: the daily root timer renews it with a new key when fewer than 30 days remain, or when the SAN would change; then mosquitto restarts | no CRL; devices trust the CA, not the leaf |
 | Roles Anywhere CA | first `install.sh` (`rolesanywhere`) | not renewed within its 10 years | disable or replace the trust anchor in AWS (Step 3.9) |
 | Roles Anywhere client | `install.sh` | **automatic**: a new key and certificate when fewer than 30 days remain. The new pair is tested against AWS (`sts get-caller-identity` as `iot-fleet`) before an atomic switch of `current`. The previous pair is kept for rollback | no CRL configured; withdraw by disabling the trust anchor or the profile |
 | Device certificate | enrollment approval | `iotctl rotate`, over AWS IoT Jobs (the CSR comes back in the job's status, the certificate goes out in a second job): new key on the device, new certificate, overlap while both are ACTIVE, automatic restore on the device if Greengrass doesn't reconnect, then `finalize` sets the old certificate INACTIVE (reversible) and shreds the old key. The new CSR must not reuse the current key | `iotctl rotate revoke` sets it **REVOKED** (irreversible); `iotctl retire` revokes and unbinds everything |
-| Station SSH key | first `install.sh` | manual two-step baseline change through Base releases ([DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md#management-station-key-or-ca-change)) | remove it from the baseline |
+| Station SSH key | first `install.sh` | manual two-step baseline change through Base releases (the `management-station` branch's device-management guide) | remove it from the baseline |
 | Device host key | first boot | regenerated only by reflashing | unpinned by `iotctl retire` |
 
 All station renewals and failures are written to `/var/log/iot-fleet/audit.log` and syslog. `iotctl station certs` shows expiry for every station certificate, and `iotctl rotate inventory` for device certificates.
@@ -115,7 +115,7 @@ All station renewals and failures are written to `/var/log/iot-fleet/audit.log` 
 ## Key custody
 
 - **Online CA keys, separated by Unix permissions.** Both station CA keys live on the station in `/etc/iot-fleet/private` (root, 0700). The `iot-fleet` service account, which runs every `iotctl` command and holds all other secrets, **cannot read them**. Signing happens only in `renew-certs.sh`, as root, through the timer or one exact sudo rule.
-- **No HSM or TPM.** Keys are software keys on disk. Back up `/etc/iot-fleet/private` encrypted ([DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md#backup-and-recovery)). Without the station CA key, new images can't match the existing CA; without the Roles Anywhere CA key, AWS trust has to be set up again.
+- **No HSM or TPM.** Keys are software keys on disk. Back up `/etc/iot-fleet/private` encrypted (the `management-station` branch's device-management guide). Without the station CA key, new images can't match the existing CA; without the Roles Anywhere CA key, AWS trust has to be set up again.
 - **Device keys never leave the device**, including during rotation: the pending key stays in `/var/lib/iot-fleet-device/rotation/` (0700) until it is activated or destroyed.
 - **People hold no keys.** Administrators act through `iotctl`. People's AWS access is short-lived Identity Center sessions with MFA. Members of `IoTFleetAdmins` hold `AdministratorAccess` on the fleet account as a standing assignment, tracked by an alert for every session. Operators get `IoTFleetReadOnly`, and a small group gets `IoTFleetBreakGlass`, which can only stop things. Assignment changes, Organization policy changes, elevated sessions and root activity send alert emails (FIRST-TIME-SETUP.md, Part 5 (`management-station` branch docs)).
 
@@ -134,4 +134,4 @@ All station renewals and failures are written to `/var/log/iot-fleet/audit.log` 
 
 - [SECURITY-MODEL.md](SECURITY-MODEL.md): an introduction to the same model, for readers new to PKI
 - [DEVICE-SETUP.md](DEVICE-SETUP.md): the image build and the enrollment steps
-- [DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md): rotation, revocation, station certificates, backup
+- the `management-station` branch's device-management guide: rotation, revocation, station certificates, backup

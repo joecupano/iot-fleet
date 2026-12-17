@@ -1,12 +1,12 @@
 # Testing
 
-This document is for people who change the code in this repository. It covers the local checks, which need no AWS account, network or device, and the live acceptance sequence for an AWS sandbox with two Raspberry devices.
+This document is for people who change the code in this repository. It covers the local checks, which need no AWS account, network or device, and the live acceptance sequence on real devices.
 
 Every script the documentation invokes is committed executable (Git mode `100755`). Maintainers change modes with `git update-index --chmod=+x <file>`; `tests/test_layout.sh` checks every script the documents mention.
 
 ## Local checks
 
-Run these on the workstation before changing anything on the management station:
+Run these on the workstation before changing anything:
 
 ```bash
 tests/run.sh
@@ -29,91 +29,44 @@ This runs, without AWS, network or device:
 | `tests/test_artifacts.sh` | self-contained component artifacts: `build-artifact.sh` lock (baseline and required packages left out) and build (programs checked for the right CPU, libraries by SONAME, reproducible zips, refusal on the station), the recipe architecture rule |
 | `tests/test_tokencard.sh` | workstation token writers: format and target checks (Pi boot partition, NUC EFI partition, `IOT-TOKEN` stick), batch order, unswapped cards; the same locations as the first-boot agent |
 
-## Sandbox acceptance sequence (one Pi and one NUC)
+## Live acceptance on real hardware (one Pi and one NUC)
 
-Run this only when an AWS sandbox account, a sandbox management station and two test devices (a Pi and a NUC) are explicitly available for changes. To reset the sandbox afterwards, see the lab reset guide (`management-station` branch).
-- Use synthetic callsigns.
-- Record results without secrets: no tokens, keys or account IDs. Certificate IDs may be truncated.
+Run this only when a sandbox management station (the `management-station` branch) and two test devices, a Pi and a NUC, are explicitly available. Record results without secrets: no tokens, keys or account IDs.
 
-**Setup:**
-1. First-time setup (`management-station` branch) Parts 2 and 3 (Steps 2.1 to 3.10) in a sandbox Organization: its management account, and a fleet member account.
-2. First-time setup Part 4: install the management station and run `iotctl endpoints`. Add one administrator, `alice`. Create a second account, `bob`, but do not add it to `iot-management`.
-3. Build both images ([DEVICE-SETUP.md](DEVICE-SETUP.md)): device A is a Raspberry Pi (rpi image), device B a NUC (nuc image, token on an `IOT-TOKEN` stick).
-4. On the workstation: pin Greengrass; record both images' package states (`workstation/hostupdate.sh states add arm64 build/image/<rpi image>.dpkg-status`, `states add amd64 build/image/<nuc image>.dpkg-status`); `workstation/image.sh hostupdate-artifact`; `workstation/hostupdate.sh build --snapshot <the images' snapshot>` (a change set with nothing to change); commit and update the station. `iotctl release prepare base p1`, `iotctl release publish-release base p1`.
+**Setup:** a management station reachable from the devices, built from the `management-station` branch, and a workstation set up as in [WORKSTATION-SETUP.md](WORKSTATION-SETUP.md).
 
 | # | Action | Expected |
 |---|---|---|
-| 1 | `bob` (not in `iot-management`) runs `iotctl token list` | Refused by sudo or by the membership check. No audit start entry |
-| 2 | Write both images and tokens (`alice`). Boot both devices | Both appear in `iotctl enroll queue` with distinct host-key fingerprints. Nothing created in AWS (`aws iot list-things` unchanged) |
-| 3 | Copy device A's token to a second Pi card and boot it in another Pi | Its request is refused (token bound to A) or held as a conflict. It never gets a certificate |
-| 4 | `alice` approves A and B with `--base Base-Canary`; `iotctl enroll verify` both | Two things with distinct, exclusively attached certificates. Tokens consumed, and their broker logins gone (`mosquitto_sub` with the old token fails) |
-| 5 | **Device isolation:** from a laptop on the device network, `nmap` device A | All ports filtered. On device A (via tunnel), `curl https://example.com` fails and `curl https://<s3 bucket>.s3.<region>.amazonaws.com` reaches AWS |
-| 6 | **Management station gateway:** from outside `EDGE_NETWORKS`, connect to management station 443/8883/8884/53 | Refused. From a device network, port 3142 is closed, a non-allow-listed SNI is closed (`curl https://snapshot.ubuntu.com` and `curl https://<other account's bucket>.s3.<region>.amazonaws.com` fail), and the refusal appears in `/var/log/nginx/iot-fleet-stream.log` as `invalid.invalid` |
-| 7 | Deploy `base p1` to `Base-Canary`; run `verify-canary base p1` on A (`aarch64`) and on B (`x86_64`) | All pass, with SecureTunneling, SystemLogForwarder, HostUpdate (FINISHED) on both architectures, and CloudWatch logs for each. `iotctl device check` on both reports `host_update_result=ok` and `packages_sha256` equal to `host_update_packages_to` |
-| 8 | **Cross-device:** with A's certificate, subscribe to `$aws/things/<B>/tunnels/notify` and publish `$aws/things/<B>/jobs/x`. With A's TES credentials, write to the artifact bucket or any other S3 bucket | All denied |
-| 9 | `iotctl tunnel ssh <A>`: `id`, `sudo -n true`, try `ssh-add -l`, try `~C` | Session as `iot-admin` with working sudo. No agent, no escape. Audit shows `actor=alice` and the tunnel is tagged `actor=alice` |
-| 10 | On A, `getent passwd` shells; try password SSH to A from the LAN | Only `iot-admin` is login-capable. LAN SSH is refused (firewall and localhost-only sshd) |
-| 11 | **Failed rollout:** a Base release `p-bad` pinning a HostUpdate version whose `Run` exits 1, deploy to `Base-Canary` | Rolls back; SecureTunneling keeps running. `verify-canary base p-bad` fails, so `Base-Prod` promotion is refused |
-| 12 | Redeploy `base p1` to `Base-Canary` | Both back on p1 |
-| 13 | **Host update A and B:** `hostupdate.sh build --snapshot <newer>` (including a kernel upgrade, one `--add` and one `--remove`) and a newer pinned nucleus lite; `base p2` to `Base-Canary`; `device check`; `device reboot`; `verify-canary base p2` on both | Packages change offline from the change set only, and `packages_sha256` equals its `TO`; check shows `reboot_required=yes` and the staged nucleus. After the reboot job completes, `nucleus_result=ok <version>`, the firewall is reloaded, the tunnel works, Greengrass is HEALTHY. `deploy Base-Prod p2` is refused until both pass |
-| 14 | **Rotate A** (over IoT Jobs): `rotate start`, `verify`, `rollback`; again `start`, `verify`, `finalize`, `verify` | Device reconnects after rollback on the previous certificate. After finalize the old certificate is refused |
-| 15 | **Retire B:** preview, then `--apply` | B's certificate is REVOKED, B is gone from the core devices, its host key is unpinned, and its S3 data is still readable |
-| 16 | `gpasswd -d alice iot-management`; `alice` runs `iotctl token list` | Refused immediately. No device change needed |
-| 17 | **SCP:** with `AdministratorAccess`, try `aws greengrassv2 create-deployment` and `aws iot create-certificate-from-csr` on the workstation; try `aws cloudtrail stop-logging --name iot-fleet-account-trail` (if it exists) with `IoTFleetBreakGlass` | Both fleet calls are denied by a service control policy. The trail call is denied. `iotctl` deployments still work |
-| 18 | **Step 5.1:** sign in to the access portal as an `IoTFleetAdmins` member and open `AdministratorAccess` on the fleet account | The session works, and an `iot-fleet-access-elevated-session` alert arrives from the fleet account |
-| 19 | **Step 5.2:** add a test user to `IoTFleetAdmins`, then remove them | An `iot-fleet-access-identity-center` alert arrives for each change |
-| 20 | Sign in with `IoTFleetReadOnly`; try to cancel a deployment and revoke a certificate | Views work; both changes are denied |
-| 21 | Sign in with `IoTFleetBreakGlass`; deactivate device A's certificate, then try to create a deployment | Session alert arrives. Deactivation works, and the deployment is denied. Reactivate it with an `AdministratorAccess` session afterwards |
-
-Capture per step:
-
-```
-step | time (UTC) | actor | thing | component versions | baseline sha (device check) | core status | observed | pass/fail | notes
-```
+| 1 | `workstation/image.sh pin-base` and `pin-greengrass` with a deliberately wrong sha256 | Refused; nothing written to the lock files |
+| 2 | Build both bundles and images (`workstation/image.sh bundle`, `workstation/image/build-image.sh`) | Manifest shows the pinned base image, the baseline SHA-256, the station key fingerprint and `PACKAGES_SHA256`; no private key in either bundle |
+| 3 | Write the Pi image to a card and the NUC image to its disk; write tokens with `workstation/write-token.sh` (Pi boot partition, NUC EFI partition, `IOT-TOKEN` stick) | Each target is recognised; a wrong path is refused; the token id printed matches the station's `iotctl token list` |
+| 4 | Boot both devices | Both appear in the station's enrollment queue with distinct host-key fingerprints |
+| 5 | After approval, `packages_sha256` on each device equals its image's `PACKAGES_SHA256` | First boot changed no package |
+| 6 | `hostupdate.sh states add` for both images; `build --snapshot <newer>` with a kernel upgrade, one `--add` and one `--remove`; deploy through a Base release | The simulation predicts the real result on both architectures; HostUpdate reports FINISHED; the device boots the new kernel after a reboot job |
+| 7 | Deploy a change set that pins an older package version | The device returns to the earlier package state |
+| 8 | Install a package by hand in a shell session, then deploy a change set | HostUpdate refuses it (state not covered) and changes nothing |
 
 ## Behavior that needs live validation
 
-These are implemented to the documentation available, but only a sandbox can prove them:
+These are implemented to the documentation available, but only real hardware can prove them:
 
-1. **Greengrass nucleus lite:**
-   - package name and version format of the pinned `.deb` (`GREENGRASS_LITE_PACKAGE`)
-   - systemd target name (`greengrass-lite.target`) and the `ggcore` user owning `/etc/greengrass`
-   - config keys in the generated `/etc/greengrass/config.yaml`: `runWithDefault.posixUser`, `greengrassDataPlanePort`
-   - the reconnect log line `iot-rotate-device` and `iot-staged-upgrade` wait for (`FLEET_CONNECT_PATTERN`)
-   - installing a nucleus lite `.deb` over the running one from `iot-staged-upgrade` (after `greengrass-lite.target`), and reinstalling the previous version with `--allow-downgrades` when the new one does not reconnect
-2. **Components on nucleus lite:**
-   - `aws.greengrass.SecureTunneling` and `aws.greengrass.SystemLogForwarder` deploy and run
-   - the credentials provider (token exchange) works through nucleus lite's built-in token service
-   - the CloudWatch log group naming used by SystemLogForwarder, against the device role's log scopes
-   - the platform architecture nucleus lite reports on a NUC: `check-recipe` assumes `amd64` (Pi: `aarch64`). If it reports `x86_64`, change `RECIPE_ARCHES` in `fleetlib.py` and the recipe
-3. **Management station gateway:**
-   - Greengrass, the credentials provider, S3 (including AWS-owned artifact buckets) and secure tunneling all work through the nginx SNI pass-through with dnsmasq answering `*.amazonaws.com`
-   - the allow-list covers every hostname actually used. On the first Base deployments, read the server names marked `invalid.invalid` in `/var/log/nginx/iot-fleet-stream.log`; the AWS-owned Greengrass artifact buckets among them go into `DEVICE_EXTRA_BUCKETS`, then re-run `install.sh` and redeploy
-   - a 24-hour capture on the station's device interface shows device traffic only to the station's own services (DNS, NTP, broker, enrollment, SNI pass-through) and, through the pass-through, only allow-listed AWS names
-4. **Mosquitto:**
-   - accepts the `$7$` PBKDF2-SHA512 password-file entries written by `enrollsvc.py`
-   - reloads them on `systemctl reload`
-   - the `pattern` ACLs isolate tokens from each other
-5. **IoT policy variables:** `${iot:Connection.Thing.ThingName}` resolves for all of the nucleus's connections with the `EXCLUSIVE_THING` association. `${credentials-iot:ThingName}` is present in token-service credentials.
-6. **Management station role:** the `iot:TunnelDestinationService` condition on `iot:OpenTunnel`, and the resource ARN formats in `station.json` for Greengrass deployments and core devices, are accepted by IAM.
-7. **Image build:** `workstation/image/build-image.sh` on a real workstation for both platforms:
+1. **Image build:** `workstation/image/build-image.sh` on a real workstation for both platforms:
    - `host-prep.sh apply --image` passes its final check in the chroot (arm64 under qemu-user-static); purging snapd and cloud-init inside the chroot leaves no seeded snaps or cloud-init state
    - installing `linux-generic` in the NUC cloud image's chroot updates GRUB, and the image boots on an N100 with UEFI (Secure Boot on and off)
    - the Pi image boots on a Pi 4 and a Pi 5; the root filesystem grows to the card on first boot
-9. **Firewall:** the nftables ruleset loads early (`iot-firewall.service`), first boot works with the station named only by IP (no DNS exception: nothing resolves before the station's dnsmasq), and `/etc/resolv.conf` stays a plain file naming only the station (systemd-resolved is masked).
-10. **Updates pushed through AWS, on a Pi and on a NUC:**
-   - `iot-jobs-agent` connects as `<thing>#jobs` alongside nucleus lite (same certificate, no disconnects of either client), and nucleus lite ignores `iotfleet-` jobs in the default namespace (it uses only `namespace-aws-gg-deployment`)
-   - `jobs/notify` and `jobs/get/accepted` payloads match what the agent parses; a job queued while the device is offline runs when it reconnects
-   - HostUpdate runs as root (`RequiresPrivilege`) from its Run step on nucleus lite and shows FINISHED; Greengrass runs it again at each start and it skips the work
-   - the offline apt transaction from a change set (local debs only, `SourceList=/dev/null`, `--no-download`) on arm64 and amd64: the simulation predicts the device's real result, including a kernel upgrade, a removal and an added package; it completes without prompts, and the device boots the new kernel after the reboot job
-   - change-set size on a Pi: the download from S3 and the free space needed in the Greengrass artifact store and `/var/cache`
-   - `packages_sha256` on a freshly flashed device equals the `PACKAGES_SHA256` in its image manifest (first boot changes no package)
-   - a reboot job completes as SUCCEEDED from the next boot; a ring reboot respects the rollout rate
-   - rotation end to end: the CSR fits in the job's status details, and the certificate fits in the job document
-10. **Ubuntu 24.04 baseline, on a Pi and on a NUC:**
+2. **Ubuntu 24.04 baseline, on a Pi and on a NUC:**
    - `ssh.service` (not `ssh.socket`) listens on localhost only, with the host key `iot-hostkey.service` made on first boot
    - `iot-growfs` grows the root filesystem once; WiFi stays unassociated (`iw dev` shows no link) and `sudo -u ggc_user sudo -n /usr/local/sbin/iot-wifi scan` lists access points
-   - `ggc_user` can open a USB device (`plugdev`), a USB serial adapter (`dialout`) and BlueZ over D-Bus (`bluetooth`); check Ubuntu's BlueZ D-Bus policy grants that group what components need
-   - no network package sources (`ubuntu.sources` and `sources.list` empty, no apt lists), `apt-daily`, `motd-news`, `fwupd-refresh`, `update-notifier`, `ua-timer` and `esm-cache` masked, and nothing on the device starts apt (`journalctl` over 24 hours)
+   - `ggc_user` can open a USB device (`plugdev`), a USB serial adapter (`dialout`) and BlueZ over D-Bus (`bluetooth`)
+   - no network package sources (`ubuntu.sources` and `sources.list` empty, no apt lists), the Ubuntu update timers masked, and nothing on the device starts apt (`journalctl` over 24 hours)
    - a NUC's thing name stays the same after a reboot and after re-imaging; two NUCs with the same SMBIOS UUID get different names
    - first boot finds the token on the Pi boot partition, the NUC EFI partition and a USB stick labelled `IOT-TOKEN`, and the stick's copy is wiped
+3. **Firewall:** the nftables ruleset loads early (`iot-firewall.service`), first boot works with the station named only by IP (no DNS exception), and `/etc/resolv.conf` stays a plain file naming only the station (systemd-resolved is masked).
+4. **Change sets on the device:**
+   - HostUpdate runs as root (`RequiresPrivilege`) from its Run step on nucleus lite and shows FINISHED; Greengrass runs it again at each start and it skips the work
+   - the offline apt transaction from a change set (local debs only, `SourceList=/dev/null`, `--no-download`) on arm64 and amd64: the simulation predicts the real result, including a kernel upgrade, a removal and an added package
+   - change-set size on a Pi: the download and the free space needed in the Greengrass artifact store and `/var/cache`
+5. **Nucleus lite:**
+   - package name and version format of the pinned `.deb` (`GREENGRASS_LITE_PACKAGE`); systemd target `greengrass-lite.target` and the user owning `/etc/greengrass`
+   - installing a nucleus lite `.deb` over the running one from `iot-staged-upgrade`, and reinstalling the previous version with `--allow-downgrades` when the new one does not reconnect
+   - the architecture nucleus lite reports on a NUC (`amd64` or `x86_64`), against the recipe's manifest architecture

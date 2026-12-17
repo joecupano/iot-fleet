@@ -101,7 +101,7 @@ workstation/hostupdate.sh build --snapshot 20261208T000000Z       # updates sinc
 git add workstation/services/base/components/com.ne2z.platform.HostUpdate && git commit -m "HostUpdate artifacts"
 ```
 
-Then have the management station's clone updated and `install.sh` re-run ([DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md#update-the-management-stations-code)).
+Then have the management station's clone updated and `install.sh` re-run (the `management-station` branch's device-management guide).
 
 ## Done
 

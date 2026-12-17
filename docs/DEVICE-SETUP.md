@@ -90,7 +90,7 @@ git add workstation/services/base/components/com.ne2z.platform.HostUpdate/states
 
 - **What it does:** checks the base image against `base-images.lock` and the bundle against its `SHA256SUMS`; copies the base image to a raw image and grows it to 8 GB (`--size`); loop-mounts it; runs `host-prep.sh apply --image --platform <p>` in a chroot (the arm64 Pi image runs through `qemu-user-static` on an x86_64 workstation); removes SSH host keys, the machine-id, apt lists and logs; writes `/etc/iot-fleet/image-release`; and compresses the result to `build/image/edge-<platform>-<date>-<baseline>.img.xz`.
 - **Records:** `build/image/<image>.manifest` lists the base image and its sha256, the `host-prep.sh` SHA-256 and version, the Greengrass version, the bundle's files and checksum, the station key fingerprint, the image's package state (`PACKAGES_SHA256`) and the image's sha256. `build/image/<image>.dpkg-status` is the image's dpkg database: record it with `hostupdate.sh states add` so change sets cover devices running this image. `iotctl device check <thing>` later reports which baseline and package state each device has.
-- **Packages** come from the live Ubuntu archives at build time, on the workstation, so two builds of the same commit can differ in package versions; each build's package state is recorded. The finished image has no package sources and its update timers are masked: once enrolled, a device's packages change only through HostUpdate change sets ([DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md#package-change-sets)).
+- **Packages** come from the live Ubuntu archives at build time, on the workstation, so two builds of the same commit can differ in package versions; each build's package state is recorded. The finished image has no package sources and its update timers are masked: once enrolled, a device's packages change only through HostUpdate change sets ([DEVICE-MANAGEMENT.md](HOST-UPDATES.md#package-change-sets)).
 - `host-prep.sh apply` refuses anything but Ubuntu 24.04. It creates `iot-admin` (the only account), installs the firewall and Greengrass nucleus lite, purges cloud-init, snapd, unattended-upgrades and the WiFi supplicant, limits networking to wired Ethernet, and enables first-boot enrollment. On first boot each device grows its root filesystem to the whole disk (`iot-growfs`).
 
 #### What the image contains
@@ -104,8 +104,8 @@ git add workstation/services/base/components/com.ne2z.platform.HostUpdate/states
 
 #### When to build a new image
 
-- The device baseline (`edge/host-prep.sh`), a base image or the pinned Greengrass version changes. Enrolled devices get baseline, package and nucleus lite changes through a Base release instead; see [DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md#host-updates).
-- The management station's SSH key, CA or address changes. Re-run the station's `install.sh` on the station so it republishes `/etc/iot-fleet/public/`, then create new bundles. See [DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md#management-station-key-or-ca-change).
+- The device baseline (`edge/host-prep.sh`), a base image or the pinned Greengrass version changes. Enrolled devices get baseline, package and nucleus lite changes through a Base release instead; see [DEVICE-MANAGEMENT.md](HOST-UPDATES.md#host-updates).
+- The management station's SSH key, CA or address changes. Re-run the station's `install.sh` on the station so it republishes `/etc/iot-fleet/public/`, then create new bundles. See the `management-station` branch's device-management guide.
 
 ---
 
@@ -143,7 +143,7 @@ On the management station, as a member of `iot-management`, create one token per
 iotctl token create --note "rack 2 card 7"
 ```
 
-Copy the printed line for step 5. Token housekeeping (`token list`, `revoke`, `purge`) is in [DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md#enrollment-tokens).
+Copy the printed line for step 5. Token housekeeping (`token list`, `revoke`, `purge`) is in the `management-station` branch's device-management guide.
 
 ### 5. Write the tokens (workstation)
 
@@ -185,7 +185,7 @@ iotctl enroll show edge-rpi-1a2b3c4d                        # check the token id
 iotctl enroll approve edge-rpi-1a2b3c4d --base Base-Canary  # type edge-rpi-1a2b3c4d:Base-Canary to confirm
 ```
 
-The thing name comes from the hardware (`edge-rpi-…` from the Pi's serial, `edge-nuc-…` from the NUC's SMBIOS identity and built-in Ethernet MAC). Enroll new devices into `Base-Canary`; `Base-Prod` also requires `--approve-production`. Approval, refusals, retries and rings are described in the management-station onboarding guide and in [DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md#change-a-devices-rings).
+The thing name comes from the hardware (`edge-rpi-…` from the Pi's serial, `edge-nuc-…` from the NUC's SMBIOS identity and built-in Ethernet MAC). Enroll new devices into `Base-Canary`; `Base-Prod` also requires `--approve-production`. Approval, refusals, retries and rings are described in the management-station onboarding guide and in the `management-station` branch's device-management guide.
 
 ### 7. Verify the enrollment (management station: handoff)
 
@@ -204,7 +204,7 @@ From its first boot, a device talks only to the management station, and only ove
 
 | Symptom | Check |
 |---|---|
-| `bundle` says `host-prep.sh` differs from the management station's | The workstation clone and the station run different commits. `git log -1` on both; check out the station's commit, or update the station first ([DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md#update-the-management-stations-code)) |
+| `bundle` says `host-prep.sh` differs from the management station's | The workstation clone and the station run different commits. `git log -1` on both; check out the station's commit, or update the station first (the `management-station` branch's device-management guide) |
 | `pin-base` says the signature does not verify | The URL points at a mirror or a release whose `SHA256SUMS.gpg` isn't signed by the expected key, or the keyring package is missing (`sudo apt install ubuntu-keyring ubuntu-cloudimage-keyring`). Use the cdimage.ubuntu.com (Pi) or cloud-images.ubuntu.com (NUC) release directory |
 | `workstation/image/build-image.sh` says arm64 binfmt is not registered | `sudo apt install qemu-user-static binfmt-support`, then check `ls /proc/sys/fs/binfmt_misc/qemu-aarch64` |
 | `bundle` asks for your SSH password, or your key passphrase more than once | `bundle` makes one SSH login to the management station. A password prompt means your key isn't installed there: run `ssh-copy-id <you>@<management-station>` ([Step 5](WORKSTATION-SETUP.md#step-5-set-up-ssh-access-to-the-management-station)). To type the passphrase only once per session, run `ssh-add` first |
@@ -213,5 +213,5 @@ From its first boot, a device talks only to the management station, and only ove
 | Device never appears in `iotctl enroll queue` | Is the token on the card's boot partition, the NUC's EFI partition or the `IOT-TOKEN` stick (`iot-enroll.token`) and not expired (`iotctl token list`)? Is the wired network connected (WiFi is never used)? Can the device reach the management station on 8884? Check `journalctl -u iot-enrolld` and the mosquitto log on the management station |
 | Request shows `conflict` | Two tokens claimed one thing, or a device changed its CSR. Reject the wrong one with `iotctl enroll reject <token> --reason …` |
 | NUC doesn't boot the image | Firmware still in legacy/CSM mode, or the internal disk isn't first in the boot order ([NUC firmware checklist](#nuc-firmware-checklist)) |
-| NUC enrolled under a new thing name after a hardware change | The name comes from the SMBIOS UUID, board serial and built-in NIC MAC. A replaced board is a new device: retire the old thing ([DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md#retire-a-device)) and enroll it again |
+| NUC enrolled under a new thing name after a hardware change | The name comes from the SMBIOS UUID, board serial and built-in NIC MAC. A replaced board is a new device: retire the old thing (the `management-station` branch's device-management guide) and enroll it again |
 | Approved, but `verify` says `NOT_REGISTERED` | The device checks back every 30 s, backing off to 10 min. Then check that Greengrass can reach AWS through the management station (nginx stream log `/var/log/nginx/iot-fleet-stream.log`) |
