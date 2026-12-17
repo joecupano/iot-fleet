@@ -4,7 +4,7 @@ applies. Adds to shared/lib/fleetlib.py (read its docstring for the registry,
 render-policy and check-policy basics):
 
   render-policy KIND [--out O]   KIND: station[-trust-ec2|-trust-rolesanywhere] |
-                                 access-readonly | access-breakglass |
+                                 access-readonly | access-breakglass | access-iotadmin |
                                  trail-bucket --bucket B --trail T [--org-id O] |
                                  alert-topic --topic ARN | fleet-scp
   render-alert KIND [--out O]    EventBridge pattern: identity-center | elevated-session |
@@ -34,7 +34,7 @@ fleetlib.SERVICES_CANDIDATES[:] = [os.path.join(_HERE, "..", "..", "mgt-station"
 
 def ring_arns(iot):
     """Every ring: <Service>-Canary / <Service>-Prod. The station role cannot create
-    thing groups (workstation Step 3.8 does), so the suffix wildcards add no reach."""
+    thing groups (workstation Step 3.6 does), so the suffix wildcards add no reach."""
     return [f"{iot}:thinggroup/*-Canary", f"{iot}:thinggroup/*-Prod"]
 
 
@@ -133,11 +133,13 @@ def station_trust(mode, anchor=""):
 
 
 # --------------------------------------------------------------------------- people (Identity Center)
-# Step 3.4 attaches these as inline policies of two permission sets. After the
-# setup, nobody keeps AdministratorAccess: operators look (read-only) and a
-# small break-glass group can only STOP things while the station is down.
-# Neither can deploy, issue certificates, open tunnels or touch IAM.
-STATION_PROFILE = "IoTFleetStationProfile"
+# The account administrator pastes these into the inline policies of three permission
+# sets (docs/FIRST-TIME-SETUP.md, Part 2): operators look (read-only), the IoT
+# administrator sets up IoT and verifies the console work, and a small break-glass group
+# can only STOP things while the station is down. None can deploy, issue certificates,
+# open tunnels, or change IAM.
+# The console names an EC2 role's instance profile after the role.
+STATION_PROFILE = "IoTFleetStationRole"
 
 
 def access_readonly_policy():
@@ -186,6 +188,60 @@ def access_readonly_policy():
     ]}
 
 
+def access_iotadmin_policy():
+    """The AWS IoT administrator's permission set: the read-only views, plus the
+    fleet's IoT-side setup (device policy, role alias, rings) and read access to what
+    the account administrator built in the console, so the verifier can compare it.
+    No IAM changes, no Organizations, no Identity Center. Lifecycle work (certificates,
+    deployments, jobs, tunnels) is denied to everyone but the station role by the SCP, so
+    it goes through iotctl; nothing here grants it."""
+    r = env_req("AWS_REGION", REGION)
+    acct = env_req("ACCOUNT_ID", ACCOUNT)
+    pol = env_req("DEVICE_POLICY", IAM_NAME)
+    alias = env_req("TES_ALIAS", IAM_NAME)
+    tes_role = env_req("TES_ROLE", IAM_NAME)
+    art = env_req("ART_BUCKET", BUCKET)
+    iot = f"arn:aws:iot:{r}:{acct}"
+    iam = f"arn:aws:iam::{acct}"
+    doc = access_readonly_policy()
+    doc["Statement"] += [
+        {"Sid": "DevicePolicy", "Effect": "Allow",
+         "Action": ["iot:CreatePolicy", "iot:CreatePolicyVersion", "iot:DeletePolicyVersion",
+                    "iot:SetDefaultPolicyVersion", "iot:GetPolicyVersion"],
+         "Resource": f"{iot}:policy/{pol}"},
+        {"Sid": "RoleAlias", "Effect": "Allow",
+         "Action": ["iot:CreateRoleAlias", "iot:DescribeRoleAlias"],
+         "Resource": f"{iot}:rolealias/{alias}"},
+        {"Sid": "PassDeviceRoleToIoT", "Effect": "Allow", "Action": "iam:PassRole",
+         "Resource": f"{iam}:role/{tes_role}",
+         "Condition": {"StringEquals": {"iam:PassedToService": "credentials.iot.amazonaws.com"}}},
+        {"Sid": "CreateRings", "Effect": "Allow",
+         "Action": ["iot:CreateThingGroup", "iot:TagResource"], "Resource": ring_arns(iot)},
+        {"Sid": "VerifyIamRoles", "Effect": "Allow",
+         "Action": ["iam:GetRole", "iam:GetRolePolicy", "iam:ListRolePolicies"],
+         "Resource": [f"{iam}:role/{tes_role}", f"{iam}:role/IoTFleetStationRole"]},
+        {"Sid": "VerifyInstanceProfile", "Effect": "Allow", "Action": "iam:GetInstanceProfile",
+         "Resource": f"{iam}:instance-profile/{STATION_PROFILE}"},
+        {"Sid": "VerifyArtifactBucket", "Effect": "Allow",
+         "Action": ["s3:GetBucketPolicy", "s3:GetBucketPublicAccessBlock", "s3:GetEncryptionConfiguration",
+                    "s3:GetBucketVersioning", "s3:ListBucket"],
+         "Resource": f"arn:aws:s3:::{art}"},
+        {"Sid": "ReadArtifacts", "Effect": "Allow", "Action": ["s3:GetObject", "s3:GetObjectVersion"],
+         "Resource": f"arn:aws:s3:::{art}/*"},
+        {"Sid": "VerifyRolesAnywhere", "Effect": "Allow",
+         "Action": ["rolesanywhere:GetTrustAnchor", "rolesanywhere:GetProfile"],
+         "Resource": [f"arn:aws:rolesanywhere:{r}:{acct}:trust-anchor/*", f"arn:aws:rolesanywhere:{r}:{acct}:profile/*"]},
+        {"Sid": "VerifyAlerts", "Effect": "Allow", "Action": "events:DescribeRule",
+         "Resource": f"arn:aws:events:{r}:{acct}:rule/iot-fleet-access-*"},
+        {"Sid": "VerifyAlertTopic", "Effect": "Allow",
+         "Action": ["sns:GetTopicAttributes", "sns:ListSubscriptionsByTopic"],
+         "Resource": f"arn:aws:sns:{r}:{acct}:iot-fleet-access-alerts"},
+        {"Sid": "VerifyWithoutResourceScope", "Effect": "Allow",
+         "Action": sorted(ACCESS_IOTADMIN_WILDCARD_OK - ACCESS_READONLY_WILDCARD_OK), "Resource": "*"},
+    ]
+    return doc
+
+
 def access_breakglass_policy():
     r = env_req("AWS_REGION", REGION)
     acct = env_req("ACCOUNT_ID", ACCOUNT)
@@ -195,7 +251,7 @@ def access_breakglass_policy():
     rings = ring_arns(iot)
     return {"Version": "2012-10-17", "Statement": [
         # UpdateCertificate can't be limited to INACTIVE/REVOKED by IAM; it can also
-        # reactivate an INACTIVE certificate. Every use alerts (Step 3.4).
+        # reactivate an INACTIVE certificate. Every use alerts (Step 2.14).
         {"Sid": "DeactivateOrRevokeCertificates", "Effect": "Allow",
          "Action": ["iot:UpdateCertificate", "iot:DescribeCertificate", "iot:ListPrincipalThings"],
          "Resource": f"{iot}:cert/*"},
@@ -258,14 +314,15 @@ def alert_topic_policy(topic):
     ]}
 
 
-# Service control policy for the fleet MEMBER account (workstation/setup-org.sh). SCPs
+# Service control policy for the fleet MEMBER account (attached by the account administrator in the console). SCPs
 # don't apply to an Organization's management account, which is why the fleet
 # lives in a member account. Two rules:
 #   1. only the station role may START anything on the Pis: deployments,
 #      component versions, jobs, tunnels, certificates, policy and ring changes.
 #      Break-glass actions (cancel, deactivate, close, disable) stay possible.
-#   2. only an AdministratorAccess session may change the
-#      fleet account's trail and access alerts.
+#   2. only an AdministratorAccess session (the account administrator) may change the
+#      fleet account's access alerts. The trail is the organization trail, which a member
+#      account can't touch.
 # Every path to running code on a Pi, giving a device a working certificate, or
 # entering a tunnel. The station's own policy uses only the first eight; the
 # rest (other ways to create certificates, attach policies or provision
@@ -286,12 +343,10 @@ def fleet_scp():
         {"Sid": "OnlyTheStationStartsThingsOnPis", "Effect": "Deny", "Action": SCP_STATION_ONLY,
          "Resource": "*", "Condition": {"ArnNotLike": {"aws:PrincipalArn": station}}},
         {"Sid": "OnlyAdministratorsChangeFleetAudit", "Effect": "Deny",
-         "Action": ["cloudtrail:StopLogging", "cloudtrail:DeleteTrail", "cloudtrail:UpdateTrail",
-                    "cloudtrail:PutEventSelectors", "events:DeleteRule", "events:DisableRule",
+         "Action": ["events:DeleteRule", "events:DisableRule",
                     "events:PutRule", "events:PutTargets", "events:RemoveTargets",
                     "sns:DeleteTopic", "sns:SetTopicAttributes", "sns:Unsubscribe"],
-         "Resource": [f"arn:aws:cloudtrail:*:{acct}:trail/iot-fleet-account-trail",
-                      f"arn:aws:events:*:{acct}:rule/iot-fleet-access-*",
+         "Resource": [f"arn:aws:events:*:{acct}:rule/iot-fleet-access-*",
                       f"arn:aws:sns:*:{acct}:iot-fleet-access-alerts"],
          "Condition": {"ArnNotLike": {"aws:PrincipalArn": admin}}},
         {"Sid": "StayInTheOrganization", "Effect": "Deny", "Action": "organizations:LeaveOrganization",
@@ -355,13 +410,18 @@ ACCESS_READONLY_WILDCARD_OK = {
     "logs:GetQueryResults", "logs:StopQuery", "logs:DescribeQueries",
     "cloudtrail:LookupEvents",
 }
+ACCESS_IOTADMIN_WILDCARD_OK = ACCESS_READONLY_WILDCARD_OK | {
+    "iot:ListRoleAliases", "rolesanywhere:ListTrustAnchors", "rolesanywhere:ListProfiles",
+    "cloudtrail:DescribeTrails", "cloudtrail:GetTrailStatus",
+}
 ACCESS_BREAKGLASS_WILDCARD_OK = {
     "iot:ListThings", "iot:ListCertificates", "iot:ListTunnels", "greengrass:ListDeployments",
     "rolesanywhere:ListTrustAnchors", "rolesanywhere:ListProfiles", "ec2:DescribeIamInstanceProfileAssociations",
 }
 
 fleetlib.WILDCARD_OK_BY_KIND.update({"station": STATION_WILDCARD_OK, "access-readonly": ACCESS_READONLY_WILDCARD_OK,
-                                     "access-breakglass": ACCESS_BREAKGLASS_WILDCARD_OK})
+                                     "access-breakglass": ACCESS_BREAKGLASS_WILDCARD_OK,
+                                     "access-iotadmin": ACCESS_IOTADMIN_WILDCARD_OK})
 fleetlib.CHECK_POLICY_FLAGS["--station"] = STATION_WILDCARD_OK
 fleetlib.POLICY_ARGS += ["--trust-anchor-arn", "--bucket", "--trail", "--topic", "--org-id"]
 fleetlib.POLICY_KINDS.update({
@@ -369,6 +429,7 @@ fleetlib.POLICY_KINDS.update({
     "station-trust-ec2": lambda a: station_trust("ec2"),
     "station-trust-rolesanywhere": lambda a: station_trust("rolesanywhere", a.trust_anchor_arn or ""),
     "access-readonly": lambda a: access_readonly_policy(), "access-breakglass": lambda a: access_breakglass_policy(),
+    "access-iotadmin": lambda a: access_iotadmin_policy(),
     "alert-topic": lambda a: alert_topic_policy(a.topic), "fleet-scp": lambda a: fleet_scp(),
     "trail-bucket": lambda a: trail_bucket_policy(a.bucket or fail("trail-bucket needs --bucket"),
                                                   a.trail or fail("trail-bucket needs --trail"), a.org_id)})

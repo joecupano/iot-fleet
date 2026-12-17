@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# 2. Configure short-lived administrator credentials (IAM Identity Center / SSO).
+# 3. Configure short-lived IoT administrator credentials (IAM Identity Center / SSO).
 #
 # Run on the administrator's workstation, never on the management station.
 #
@@ -10,10 +10,11 @@
 # so these must exist first:
 #   - the AWS Organization with the fleet member account
 #   - IAM Identity Center enabled as an organization instance
-#   - the groups, and your user in IoTFleetAdmins and IoTFleetOrgAdmins
-#     (accept the invitation email, set a password, register MFA)
-#   - permission sets AdministratorAccess and IoTFleetOrgAdministrator, assigned to those groups
-# Click-by-click instructions: docs/FIRST-TIME-SETUP.md, Part 2 (Steps 2.1 to 2.9).
+#   - the group IoTFleetIoTAdmins with your user in it (accept the invitation email, set a
+#     password, register MFA)
+#   - the permission set IoTFleetIoTAdministrator, assigned to that group on the fleet account
+# The AWS account administrator does all of that in the console (docs/FIRST-TIME-SETUP.md,
+# Part 2). You never hold AdministratorAccess or any Organization-level access.
 #
 # You need your AWS access portal URL before you start. Find it in the AWS console:
 #   IAM Identity Center > Dashboard > "AWS access portal URL"
@@ -26,15 +27,10 @@
 #   SSO region:               the region IAM Identity Center is enabled in (for example us-east-1)
 #   SSO registration scopes:  (press Enter)
 # A browser opens: approve the request. Then choose the FLEET member account (for example
-# iot-fleet) and the AdministratorAccess role. Never the management account: Step 3.3 refuses it.
+# iot-fleet) and the IoTFleetIoTAdministrator role.
 #   CLI default region:       us-east-1
 #   CLI default output:       json
 # The profile name is fixed to "fleet", which the later scripts expect.
-#
-#   workstation/2_configure_credentials.sh --org
-# configures a second profile, "fleet-org", for the Organization's MANAGEMENT account
-# (choose that account and the IoTFleetOrgAdministrator permission set in the wizard). Only workstation/setup-org.sh
-# uses it. Reuse the same SSO session name (fleet): one sign-in serves both profiles.
 #
 # Running on a VM, VDI, or over SSH (no local browser)?
 #   The normal flow opens a browser and waits for a localhost callback that never arrives.
@@ -54,7 +50,6 @@ DEVICE_CODE=false
 for arg in "$@"; do
   case "$arg" in
     --use-device-code) DEVICE_CODE=true ;;
-    --org) PROFILE=fleet-org ;;
     *) echo "Unknown argument: $arg" >&2; exit 1 ;;
   esac
 done
@@ -97,9 +92,5 @@ aws configure set cli_pager "" --profile "$PROFILE"
 AWS_PROFILE=$PROFILE aws sts get-caller-identity
 
 echo
-if [ "$PROFILE" = fleet ]; then
-  echo "In each new shell before the next scripts: export AWS_PROFILE=$PROFILE"
-  echo "(workstation/3_create_folder-n-environment.sh already defaults to it.)"
-else
-  echo "Only workstation/setup-org.sh uses this profile (it passes --profile $PROFILE itself)."
-fi
+echo "In each new shell before the next scripts: export AWS_PROFILE=$PROFILE"
+echo "(workstation/2_create_folder-n-environment.sh already defaults to it.)"

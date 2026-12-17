@@ -212,7 +212,7 @@ sudo gpasswd -d alice iot-management           # remove: takes effect immediatel
 
 A new administrator also needs their own workstation, if they build images or run AWS changes: [ADD-WORKSTATION.md](ADD-WORKSTATION.md). Removing someone is one step. Nothing on the devices changes, because people never hold device keys, and `iotctl` uses the station's own AWS role, not theirs.
 
-**AWS console access** is separate, and managed in IAM Identity Center by group membership: `IoTFleetOperators` (read-only) and `IoTFleetBreakGlass` (emergency stop only). Members of `IoTFleetAdmins` hold `AdministratorAccess` on the fleet account, and every session sends an alert ([FIRST-TIME-SETUP.md, Part 5](FIRST-TIME-SETUP.md#part-5-track-administrator-access)). Even then, the fleet's service control policy keeps deployments, device certificates and tunnels to the management station. Every group-membership change sends an alert email.
+**AWS console access** is separate, and managed in IAM Identity Center by group membership: `IoTFleetOperators` (read-only), `IoTFleetIoTAdmins` (the IoT administrator's setup and reads) and `IoTFleetBreakGlass` (emergency stop only). Members of `IoTFleetAdmins` (the account administrators) hold `AdministratorAccess` on the fleet account, and every session sends an alert ([FIRST-TIME-SETUP.md, Part 5](FIRST-TIME-SETUP.md#part-5-track-administrator-access)). Even then, the fleet's service control policy keeps deployments, device certificates and tunnels to the management station. Every group-membership change sends an alert email.
 
 ### Audit
 
@@ -281,7 +281,7 @@ journalctl -u iot-fleet-renew-certs.service    # the timer's output
 
 **If a certificate has already expired,** run `iotctl station renew-certs`. An expired Roles Anywhere certificate can still be renewed: the new pair is signed locally by the station's own CA, so no working AWS credentials are needed. AWS must be reachable, though, because the new pair is tested against it before the station switches to it.
 
-**Replacing the Roles Anywhere CA** (not needed within its 10 years) changes what AWS trusts, so it needs Step 3.9 again from the workstation ([FIRST-TIME-SETUP.md, Step 4.5](FIRST-TIME-SETUP.md#step-45-roles-anywhere-handoff-on-premises-vm-only)), with an `AdministratorAccess` session ([Administrator access for later changes](FIRST-TIME-SETUP.md#administrator-access-for-later-changes)). There is no automated procedure for it.
+**Replacing the Roles Anywhere CA** (not needed within its 10 years) changes what AWS trusts, so the account administrator replaces the trust anchor in the console ([FIRST-TIME-SETUP.md, Step 4.5](FIRST-TIME-SETUP.md#step-45-roles-anywhere-handoff-on-premises-vm-only)), with an `AdministratorAccess` session ([Administrator access for later changes](FIRST-TIME-SETUP.md#administrator-access-for-later-changes)). There is no automated procedure for it.
 
 ### Backup and recovery
 

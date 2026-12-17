@@ -11,8 +11,8 @@ Use this document to wipe a lab or test installation and start again from [FIRST
 | Administrator workstation | a new VM, or clearing the old one's AWS profiles and local state | [Workstation](#administrator-workstation) |
 | Management station | a new VM. Destroy the old one's disk: it holds the CA keys and the SSH key that old device images trust | [Management station](#management-station) |
 | Edge devices | reflashing every Pi card and NUC disk with a new image | [Edge devices](#edge-devices) |
-| AWS, fleet resources | deleting everything Steps 3.5 to 3.10 and the management station created, wherever they live | [Remove the fleet's AWS resources](#remove-the-fleets-aws-resources) |
-| AWS, Organization level | undoing `workstation/setup-org.sh` (and TEAM, if an earlier version deployed it) | [Organization-level resources](#organization-level-resources) |
+| AWS, fleet resources | deleting everything Steps 2.12 to 2.15, 3.4 to 3.6 and 4.5 and the management station created, wherever they live | [Remove the fleet's AWS resources](#remove-the-fleets-aws-resources) |
+| AWS, Organization level | undoing the Organization-level console setup, Steps 2.13 and 2.14 (and TEAM, if an earlier version deployed it) | [Organization-level resources](#organization-level-resources) |
 | Lab state committed in the repository | retiring the HostUpdate package states and change sets recorded from the old images | [Lab state in the repository](#lab-state-in-the-repository) |
 
 Do the AWS part **before** you retire the old workstation if you can: it already has a signed-in profile for the old account. Otherwise, configure a profile for it on the new workstation first ([Sign in to the old account](#sign-in-to-the-old-account)).
@@ -27,23 +27,23 @@ Use this checklist to tear down a lab and build it again from nothing. Each step
 4. **Take the inventory** ([Take an inventory first](#take-an-inventory-first)), and check that everything listed belongs to the fleet.
 5. **Remove the fleet's AWS resources**, parts 1 to 9 in order ([Remove the fleet's AWS resources](#remove-the-fleets-aws-resources)).
 6. **Check nothing is left** ([part 10](#10-check-nothing-is-left)): run the inventory again.
-7. **Organization level**, only if you're changing its design or tearing everything down ([Organization-level resources](#organization-level-resources)). Otherwise re-running `workstation/setup-org.sh` later repairs it.
+7. **Organization level**, only if you're changing its design or tearing everything down ([Organization-level resources](#organization-level-resources)). Otherwise redoing Steps 2.13 and 2.14 in the console later repairs it.
 8. **Management station:** delete the old VM and its disk ([Management station](#management-station)).
 9. **Workstation:** clear its local state, or start a new VM ([Administrator workstation](#administrator-workstation)).
 10. **Repository:** retire the old images' package states and rebuild the change sets after the new images exist ([Lab state in the repository](#lab-state-in-the-repository)).
-11. **Rebuild** from [FIRST-TIME-SETUP.md](FIRST-TIME-SETUP.md) Step 3.3 (situation B) or Part 2 (situation A), then the new images and devices ([Edge devices](#edge-devices), [Then](#then)).
+11. **Rebuild** from [FIRST-TIME-SETUP.md](FIRST-TIME-SETUP.md) Step 2.7 (situation B) or Part 2 (situation A), then the new images and devices ([Edge devices](#edge-devices), [Then](#then)).
 
 ## Which situation you're in
 
-**A. Moving from the old single-account layout** (before `workstation/setup-org.sh` existed). The fleet's resources live in one AWS account, the one IAM Identity Center is enabled in. That account becomes the Organization's **management account**, so every fleet resource in it must go. Do:
-1. [Remove the fleet's AWS resources](#remove-the-fleets-aws-resources) in that account, including the access controls if you ran an earlier version of Step 3.10.
+**A. Moving from the old single-account layout** (before the fleet had its own member account). The fleet's resources live in one AWS account, the one IAM Identity Center is enabled in. That account becomes the Organization's **management account**, so every fleet resource in it must go. Do:
+1. [Remove the fleet's AWS resources](#remove-the-fleets-aws-resources) in that account, including any alerts and trail you made in it.
 2. [Prepare the old account as the management account](#prepare-the-old-account-as-the-management-account).
 3. Continue with [Part 2](FIRST-TIME-SETUP.md#part-2-aws-console-setup-by-hand): create the fleet member account, then the rest.
 
 **B. Resetting the current multi-account layout.** Keep the Organization, Identity Center and the member accounts. Do:
 1. [Remove the fleet's AWS resources](#remove-the-fleets-aws-resources) in the **fleet account**. Clean it in place rather than closing it ([why](#closing-the-fleet-account-instead)).
-2. Optionally undo the [Organization-level resources](#organization-level-resources). Re-running `workstation/setup-org.sh` is safe, so you only need to remove them if you're changing their design or tearing everything down.
-3. Continue with [Step 3.3](FIRST-TIME-SETUP.md#step-33-create-workstationenvsh).
+2. Optionally undo the [Organization-level resources](#organization-level-resources). Redoing Steps 2.13 and 2.14 over them is safe, so you only need to remove them if you're changing their design or tearing everything down.
+3. Continue with [Step 2.7](FIRST-TIME-SETUP.md#step-27-render-the-policies).
 
 The project's first versions (the numbered scripts up to `22_…sh`) also created fleet provisioning, claim certificate and Systems Manager resources. The steps below remove those too. Skip any command whose resource doesn't exist.
 
@@ -204,7 +204,7 @@ done
 
 ### 6. IAM roles and the instance profile
 
-`IoTFleetStationRole` (Step 3.9) and `GreengrassV2TokenExchangeRole` (Step 3.6). A role must lose its policies and instance profiles before it can be deleted. `GreengrassV2TokenExchangeRole` is AWS's suggested default name, so check that nothing else in the account uses it.
+`IoTFleetStationRole` (Step 2.15 or 4.5) and `GreengrassV2TokenExchangeRole` (Step 2.12). A role must lose its policies and instance profiles before it can be deleted. `GreengrassV2TokenExchangeRole` is AWS's suggested default name, so check that nothing else in the account uses it.
 
 ```bash
 for r in IoTFleetStationRole GreengrassV2TokenExchangeRole; do
@@ -220,7 +220,7 @@ for r in IoTFleetStationRole GreengrassV2TokenExchangeRole; do
   done
   aws iam delete-role --role-name "$r"
 done
-aws iam delete-instance-profile --instance-profile-name IoTFleetStationProfile 2>/dev/null || true
+aws iam delete-instance-profile --instance-profile-name IoTFleetStationRole 2>/dev/null || true
 ```
 
 If the old management station ran on EC2, terminate that instance (or detach the profile from it) first.
@@ -256,24 +256,22 @@ for g in $(aws logs describe-log-groups --log-group-name-prefix /aws/greengrass 
 done
 ```
 
-### 9. Fleet-account trail and alerts (Step 3.10)
+### 9. Fleet-account alerts (Step 2.14)
 
-Delete these only if Step 3.10 created them: the inventory lists rules named `iot-fleet-access-*`, a topic `iot-fleet-access-alerts` and a trail `iot-fleet-account-trail`. Leave any other trail alone. In situation A, an earlier version of Step 3.10 may also have created the `iot-fleet-access-identity-center` rule here.
+The inventory lists rules named `iot-fleet-access-*` and a topic `iot-fleet-access-alerts`. The audit trail is the organization trail in the management account, so there is nothing to remove for it here. Leave any other trail alone.
 
 ```bash
 for r in $(printf '%s\n' us-east-1 "$AWS_REGION" "$IDC_REGION" | sort -u); do
   for rule in $(aws --region "$r" events list-rules --name-prefix iot-fleet-access- --query 'Rules[].Name' --output text); do
-    aws --region "$r" events remove-targets --rule "$rule" --ids email
+    for id in $(aws --region "$r" events list-targets-by-rule --rule "$rule" --query 'Targets[].Id' --output text); do
+      aws --region "$r" events remove-targets --rule "$rule" --ids "$id"
+    done
     aws --region "$r" events delete-rule --name "$rule"
   done
   for t in $(aws --region "$r" sns list-topics --query "Topics[?ends_with(TopicArn,':iot-fleet-access-alerts')].TopicArn" --output text); do
     aws --region "$r" sns delete-topic --topic-arn "$t"
   done
 done
-aws cloudtrail delete-trail --name iot-fleet-account-trail 2>/dev/null || true
-if aws s3api head-bucket --bucket "iot-fleet-cloudtrail-$ACCT" 2>/dev/null; then
-  empty_bucket "iot-fleet-cloudtrail-$ACCT" && aws s3api delete-bucket --bucket "iot-fleet-cloudtrail-$ACCT"
-fi
 ```
 
 The SNS email subscriptions go with the topics. In situation B, the fleet's service control policy lets only an `AdministratorAccess` session make these deletions, so do them in an `AdministratorAccess` session.
@@ -286,23 +284,23 @@ Run the [inventory](#take-an-inventory-first) again. Every command should print 
 
 Situation A only. Once the fleet's resources are gone, the old account holds Identity Center and, usually, an Organization. In the IAM Identity Center console:
 
-1. **Old permission sets.** If an earlier version of Step 3.10 created `IoTFleetReadOnly` and `IoTFleetBreakGlass`, go to **AWS accounts**, select this account, and remove their assignments. Then delete both sets under **Permission sets**. `workstation/setup-org.sh` creates them again, on the fleet account.
+1. **Old permission sets.** If `IoTFleetReadOnly` or `IoTFleetBreakGlass` are assigned on this account, go to **AWS accounts**, select this account, and remove their assignments. Then delete both sets under **Permission sets**. Step 2.9 creates them again, assigned on the fleet account.
 2. **Keep or reset Identity Center.** Keeping it is simplest: users, MFA devices, groups and the access portal URL all stay. To reset it completely, delete the IAM Identity Center configuration (in its **Settings**). That deletes every user, group, permission set and assignment, and a new instance gets a new access portal URL. You then redo [Part 2](FIRST-TIME-SETUP.md#part-2-aws-console-setup-by-hand) from the start, signed in as root.
-3. **`AdministratorAccess` on this account.** The old setup assigned it here, which the current design avoids: the management account uses its own `IoTFleetOrgAdministrator` set. Don't remove it yet: create `IoTFleetOrgAdministrator`, assign it to `IoTFleetOrgAdmins` on this account (Steps 2.7 and 2.8), and sign in with it. Only then remove the `AdministratorAccess` assignment here. If you remove it first, only the root user can get back in.
+3. **`AdministratorAccess` on this account.** The old setup assigned it here, which the current design avoids: the management account uses its own `IoTFleetOrgAdministrator` set. Don't remove it yet: create `IoTFleetOrgAdministrator`, assign it to `IoTFleetOrgAdmins` on this account (Steps 2.8 and 2.10), and sign in with it. Only then remove the `AdministratorAccess` assignment here. If you remove it first, only the root user can get back in.
 4. **IAM users and access keys.** Check **IAM → Users** for users or access keys made along the way, and delete what isn't needed. The project uses none.
 
 Then continue with Part 2: create the Organization if there isn't one, then the fleet member account.
 
 ## Organization-level resources
 
-Situation B, and only to remove these for good. Use the `fleet-org` profile (the management account, with `IoTFleetOrgAdministrator`). Re-running `workstation/setup-org.sh` repairs them, so you don't need to delete them before a normal reset.
+Situation B, and only to remove these for good. Use the console in the management account, as `IoTFleetOrgAdministrator`. Redoing Steps 2.13 and 2.14 repairs them, so you don't need to delete them before a normal reset.
 
 | Resource | How to remove it |
 |---|---|
 | SCP `IoTFleetGuardrails` | **Organizations → Policies → Service control policies →** `IoTFleetGuardrails` → **Targets**: detach it from the fleet account, then delete it. The fleet account keeps AWS's `FullAWSAccess`: an account must always have at least one SCP. Leave SCPs enabled unless you use them nowhere else |
 | Organization trail `iot-fleet-org-trail` | **CloudTrail → Trails** (in its home region) → delete. Then empty and delete the bucket `iot-fleet-org-cloudtrail-<management account>` (`empty_bucket` above works). Delete trails before closing any account: CloudTrail trails keep delivering after an account is closed |
-| Alerts | in `us-east-1`, the Identity Center region and the fleet region: the `iot-fleet-access-*` EventBridge rules (remove the `email` target first) and the `iot-fleet-access-alerts` topic, as in [part 9](#9-fleet-account-trail-and-alerts-step-310) |
-| Permission sets `IoTFleetReadOnly`, `IoTFleetBreakGlass` | **IAM Identity Center → AWS accounts →** the fleet account: remove their assignments. Then delete the sets |
+| Alerts | in `us-east-1`, the Identity Center region and the fleet region: the `iot-fleet-access-*` EventBridge rules (remove the `email` target first) and the `iot-fleet-access-alerts` topic, as in [part 9](#9-fleet-account-alerts-step-214) |
+| Permission sets `IoTFleetIoTAdministrator`, `IoTFleetReadOnly`, `IoTFleetBreakGlass` | **IAM Identity Center → AWS accounts →** the fleet account: remove their assignments. Then delete the sets |
 | CloudTrail trusted access | only if nothing else uses it: **Organizations → Services → CloudTrail → Disable trusted access** |
 
 **TEAM account (only if an earlier version of this project deployed it).** Follow TEAM's [uninstall guide](https://aws-samples.github.io/iam-identity-center-team/docs/deployment/uninstall.html): it runs `deployment/destroy.sh`, removes the TEAM application from Identity Center, and leaves the versioned Amplify bucket for you to empty and delete. The guide says it leaves the delegated administrator configuration in place. Deregister the TEAM account yourself (Identity Center, CloudTrail Lake, account management) from the management account, and delete the CloudTrail Lake organization event data store in the TEAM account. An event data store bills for the data it keeps, and it has termination protection that must be turned off before you can delete it.
@@ -371,7 +369,7 @@ Every device must be reflashed with an image built from the **new** management s
 
 ## Then
 
-Start at [FIRST-TIME-SETUP.md](FIRST-TIME-SETUP.md): situation A from Part 2 (Organization and member accounts), situation B from Step 3.3. When you install the new management station, put the saved `DEVICE_EXTRA_BUCKETS` back in its `station.env`.
+Start at [FIRST-TIME-SETUP.md](FIRST-TIME-SETUP.md): situation A from Part 2 (Organization and member accounts), situation B from Step 2.7. When you install the new management station, put the saved `DEVICE_EXTRA_BUCKETS` back in its `station.env`.
 
 Before the first Base release:
 1. Build both images from the new station's bundle ([DEVICE-SETUP.md](DEVICE-SETUP.md)).

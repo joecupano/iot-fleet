@@ -6,11 +6,11 @@ To wipe a lab and start again instead, use [LAB-SETUP.md](LAB-SETUP.md).
 
 ## What is shared and what is yours
 
-A workstation holds no secrets that another needs, so there is nothing to copy from an old one. Do not copy `~/.aws` or `workstation/env.sh` between machines: sign in again and let Step 3.3 write a new `env.sh`.
+A workstation holds no secrets that another needs, so there is nothing to copy from an old one. Do not copy `~/.aws` or `workstation/env.sh` between machines: sign in again and let Step 2.7 write a new `env.sh`.
 
 | Item | Shared by every workstation | Per administrator or machine |
 |---|---|---|
-| AWS resources (buckets, roles, IoT policy, rings, alerts) | yes, they exist once | |
+| AWS resources (buckets, roles, IoT policy, rings, alerts, guardrails) | yes, they exist once | |
 | Management station and enrolled devices | yes | |
 | The pins (`workstation/image/*.lock`), the code | yes, in the Git repository | |
 | AWS sign-in | | your own IAM Identity Center user, with MFA |
@@ -24,7 +24,7 @@ Devices don't care which workstation built their image: they trust the managemen
 You need:
 
 - the management station's address, and an account on it that you can already log in to, or an administrator who can create one for you
-- your IAM Identity Center user. For a **new administrator**, another administrator creates it first ([Step 2.6](FIRST-TIME-SETUP.md#step-26-create-users)) and adds it to `IoTFleetAdmins` ([Step 2.5](FIRST-TIME-SETUP.md#step-25-create-the-groups)). Add `IoTFleetOrgAdmins` only for someone who changes the Organization itself ([the management account](FIRST-TIME-SETUP.md#the-management-account)). Check that the person's access portal lists the fleet account ([Step 2.9](FIRST-TIME-SETUP.md#step-29-check-it)).
+- your IAM Identity Center user. A workstation belongs to the **IoT administrator** duty: for a new IoT administrator, an account administrator creates the user first ([Step 2.6](FIRST-TIME-SETUP.md#step-26-create-users)) and adds it to `IoTFleetIoTAdmins` ([Step 2.5](FIRST-TIME-SETUP.md#step-25-create-the-groups)), which holds `IoTFleetIoTAdministrator` on the fleet account ([Step 2.10](FIRST-TIME-SETUP.md#step-210-assign-them-to-groups-not-to-users)). Account administrators (`IoTFleetAdmins`, `IoTFleetOrgAdmins`) work in the browser console and need no workstation for it. Check that the person's access portal lists the fleet account ([Step 2.11](FIRST-TIME-SETUP.md#step-211-check-the-sign-in)).
 - the AWS region the fleet uses (`AWS_REGION` in the existing `workstation/env.sh`, `us-east-1` unless you chose another)
 
 ## Steps
@@ -38,10 +38,10 @@ Follow [Part 1](FIRST-TIME-SETUP.md#part-1-the-administrator-workstation): Step 
 From the clone:
 
 1. [Step 3.1](FIRST-TIME-SETUP.md#step-31-install-the-aws-cli): install the AWS CLI.
-2. [Step 3.2](FIRST-TIME-SETUP.md#step-32-sign-in-from-the-workstation): sign in. Run `workstation/2_configure_credentials.sh` for the `fleet` profile. Run it again with `--org` for `fleet-org` **only if you hold `IoTFleetOrgAdministrator`**. On a VM without a local browser, add `--use-device-code`. Enter the same region as the fleet's, not a blank.
-3. [Step 3.3](FIRST-TIME-SETUP.md#step-33-create-workstationenvsh): run `workstation/3_create_folder-n-environment.sh`. Export `AWS_REGION` first if it isn't `us-east-1`. The script only writes `workstation/env.sh`. It looks up the account and builds the resource names, so it finds the existing resources by name.
+2. [Step 3.2](FIRST-TIME-SETUP.md#step-32-sign-in-from-the-workstation): sign in. Run `workstation/3_configure_credentials.sh` for the `fleet` profile (the fleet account, `IoTFleetIoTAdministrator`). There is no second profile. On a VM without a local browser, add `--use-device-code`. Enter the same region as the fleet's, not a blank.
+3. [Step 2.7](FIRST-TIME-SETUP.md#step-27-render-the-policies): run `workstation/2_create_folder-n-environment.sh --account <fleet account id> --region <region>`. It only writes `workstation/env.sh` and renders the policies, with no AWS calls, so the resource names match the existing resources.
 
-Do **not** re-run Steps 3.4 to 3.10. Those create the resources, which already exist.
+Do **not** re-run Steps 3.4 to 3.6 or any console step. Those create the resources, which already exist.
 
 ### 3. Get SSH access to the management station
 
@@ -64,9 +64,8 @@ sudo usermod -aG iot-management alice          # alice logs out and back in befo
 
 ```bash
 aws sts get-caller-identity --profile fleet --query Account --output text          # the fleet account ID
-aws sts get-caller-identity --profile fleet-org --query Account --output text      # the management account ID (fleet-org only)
 source workstation/env.sh && echo "$AWS_REGION $ACCOUNT_ID"                         # region and the same fleet account ID
-workstation/4_create_s3-buckets-n-policy.sh --verify                                # read-only check of the buckets
+workstation/4_verify_console-setup.sh                                               # read-only check of the console setup
 ssh <you>@<management-station> iotctl endpoints                                     # the station's AWS access works
 ```
 
@@ -88,7 +87,7 @@ You can now build images ([DEVICE-SETUP.md](DEVICE-SETUP.md)) or run any other w
 ## When you retire the old workstation
 
 - **Remove its SSH key** from `~/.ssh/authorized_keys` on the management station, in the account that used it.
-- **If a person leaves,** also remove them from `IoTFleetAdmins` (and the other groups) in IAM Identity Center, and run `sudo gpasswd -d alice iot-management` on the station. Group changes send an alert email.
+- **If a person leaves,** also remove them from `IoTFleetIoTAdmins` (and the other groups) in IAM Identity Center, and run `sudo gpasswd -d alice iot-management` on the station. Group changes send an alert email.
 - **Delete the old VM's disk.** It holds cached sign-in tokens in `~/.aws`, and old image files that carry the management station's public identity. Short-lived sessions expire on their own, but there is no reason to keep them.
 
 ## If something fails
@@ -96,10 +95,9 @@ You can now build images ([DEVICE-SETUP.md](DEVICE-SETUP.md)) or run any other w
 | Symptom | Check |
 |---|---|
 | The browser sign-in shows a connection error for `127.0.0.1` | The browser isn't on the machine running the CLI. Add `--use-device-code` to the command in Step 3.2 |
-| The access portal doesn't list the fleet account | The user isn't in `IoTFleetAdmins`, or the group isn't assigned `AdministratorAccess` on the fleet account ([Step 2.8](FIRST-TIME-SETUP.md#step-28-assign-them-to-groups-not-to-users)) |
-| `fleet-org` signs in to the wrong account | Delete the `[profile fleet-org]` section from `~/.aws/config` and run Step 3.2 with `--org` again, choosing the management account and `IoTFleetOrgAdministrator` |
+| The access portal doesn't list the fleet account | The user isn't in `IoTFleetIoTAdmins`, or the group isn't assigned `IoTFleetIoTAdministrator` on the fleet account ([Step 2.10](FIRST-TIME-SETUP.md#step-210-assign-them-to-groups-not-to-users)) |
+| `workstation/4_verify_console-setup.sh` stops: the profile is signed in to a different account | Delete the `[profile fleet]` section from `~/.aws/config` and run Step 3.2 again, choosing the fleet account and `IoTFleetIoTAdministrator` |
 | `Invalid endpoint: https://iot..amazonaws.com` | The profile has no default region. Run `aws configure set region <region> --profile fleet` |
-| `workstation/3_create_folder-n-environment.sh` says the `fleet` profile signs in to the management account | Delete the `[profile fleet]` section and run Step 3.2 again, choosing the fleet account |
 | Commands stop at a `:` prompt | That is the AWS CLI pager. Press `q`, then run `aws configure set cli_pager "" --profile fleet` |
 | `bundle` asks for a password or repeats the key passphrase | Your key isn't installed on the station: run `ssh-copy-id` again, or `ssh-add` first |
 | Your own AWS call fails with an explicit deny from a service control policy | Expected for deployments, device certificates and tunnels: only the management station may do those ([FIRST-TIME-SETUP.md](FIRST-TIME-SETUP.md#part-5-track-administrator-access)) |

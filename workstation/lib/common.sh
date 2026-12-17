@@ -6,7 +6,7 @@
 #
 #   FLEET_ROOT       workstation/ in the checkout
 #   FLEET_ENV_FILE   environment file (default: $FLEET_ROOT/env.sh, written by
-#                   workstation/3_create_folder-n-environment.sh)
+#                   workstation/2_create_folder-n-environment.sh)
 #   FLEET_STATE_DIR  where build/ output lives (default: $FLEET_ROOT)
 
 FLEET_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -25,12 +25,12 @@ bootstrap_env() {
     die "this is an AWS bootstrap step: run it on the administrator workstation (with your SSO login, in its clone), not on the management station (docs/FIRST-TIME-SETUP.md, Part 3)"
   fi
   FLEET_ENV_FILE="${FLEET_ENV_FILE:-$FLEET_ROOT/env.sh}"
-  [ -f "$FLEET_ENV_FILE" ] || die "$FLEET_ENV_FILE not found: run workstation/3_create_folder-n-environment.sh first"
+  [ -f "$FLEET_ENV_FILE" ] || die "$FLEET_ENV_FILE not found: run workstation/2_create_folder-n-environment.sh first"
   load_env
 }
 
 # The fleet lives in a MEMBER account of an AWS Organization: service control
-# policies (workstation/setup-org.sh) don't apply to the management account.
+# policies (Step 2.13 of docs/FIRST-TIME-SETUP.md) don't apply to the management account.
 # require_member_account <account id>: refuse otherwise. Uses the current profile.
 require_member_account() {
   local mgmt

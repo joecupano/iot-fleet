@@ -7,16 +7,16 @@ The steps alone, for readers who already know AWS Organizations, IAM Identity Ce
 | Part | Where | Steps |
 |---|---|---|
 | 1. Workstation | workstation | 1.1 to 1.3 |
-| 2. AWS console setup (by hand) | AWS console | 2.1 to 2.9 |
-| 3. AWS resources (scripts) | workstation | 3.1 to 3.11 |
+| 2. AWS console setup (by hand), the account administrator | AWS console; workstation for Step 2.7 | 2.1 to 2.15 |
+| 3. AWS IoT setup (scripts), the IoT administrator | workstation | 3.1 to 3.6 |
 | 4. Management station | management station, workstation | 4.1 to 4.6 |
 | 5. Track administrator access | AWS console | 5.1 to 5.2 |
 | 6. Device images | workstation | 6.1 to 6.4 |
 
 **Two paths.** The steps depend on where the management station runs:
 
-- **IAM Roles Anywhere (default):** `CRED_MODE=rolesanywhere`. Step 3.9 needs the management station's CA certificate, so it runs after the first install, as Step 4.5.
-- **EC2 (option):** `CRED_MODE=ec2`. Run Step 3.9 before you build the management station.
+- **IAM Roles Anywhere (default):** `CRED_MODE=rolesanywhere`. The station's role needs its CA certificate, so the account administrator creates it after the first install, as Step 4.5.
+- **EC2 (option):** `CRED_MODE=ec2`. The account administrator creates the role and instance profile before you build the station (Step 2.15).
 
 ## Before you start
 
@@ -56,9 +56,9 @@ You also need an SD-card reader for Pis, and for NUCs a USB SSD enclosure or an 
 
 ## Part 2: AWS console setup (by hand)
 
-**Do all of Part 2 before any script.** The scripts only sign in to an existing IAM Identity Center; they create no users, groups or accounts. The browser sign-in in Step 3.2 asks for an Identity Center *user* (not an IAM user or the root user), so the user, its group membership, the permission sets and the assignments must exist first, and you must have accepted the invitation email and registered MFA.
+**Part 2 is the AWS account administrator's duty and is done in the console, before any script that signs in.** The account administrator maintains the Organization, accounts, identities, groups, IAM and policies. The only script in Part 2 is Step 2.7, which needs no credentials and only renders the policy text to paste. The IoT administrator (Part 3) maintains the devices and fixture services through AWS IoT and Greengrass, with no IAM or Organization access. One person can hold both duties in a small lab, through different groups.
 
-Everything is done in the AWS console, in the management account. Click-by-click instructions for each step: [FIRST-TIME-SETUP.md, Part 2](FIRST-TIME-SETUP.md#part-2-aws-console-setup-by-hand).
+Click-by-click instructions for each step: [FIRST-TIME-SETUP.md, Part 2](FIRST-TIME-SETUP.md#part-2-aws-console-setup-by-hand).
 
 | Step | Do this | Done when |
 |---|---|---|
@@ -66,50 +66,35 @@ Everything is done in the AWS console, in the management account. Click-by-click
 | [2.2](FIRST-TIME-SETUP.md#step-22-create-the-organization-and-the-fleet-account) | An AWS Organization (all features) with one new member account, the **fleet account** (for example `iot-fleet`). Root MFA on each account | both accounts are listed |
 | [2.3](FIRST-TIME-SETUP.md#step-23-enable-iam-identity-center) | IAM Identity Center enabled as an **organization instance** | the dashboard shows it; note its region |
 | [2.4](FIRST-TIME-SETUP.md#step-24-require-mfa-at-every-sign-in) | MFA required at every sign-in | the setting shows "every time" |
-| [2.5](FIRST-TIME-SETUP.md#step-25-create-the-groups) | Groups (exact names): `IoTFleetAdmins`, `IoTFleetOperators`, `IoTFleetBreakGlass`, `IoTFleetOrgAdmins` | all four exist |
-| [2.6](FIRST-TIME-SETUP.md#step-26-create-users) | Users, added to their groups (you in `IoTFleetAdmins` and `IoTFleetOrgAdmins`) | you accepted the invitation and registered MFA |
-| [2.7](FIRST-TIME-SETUP.md#step-27-create-the-two-administrator-permission-sets) | Permission sets `AdministratorAccess` (4-hour sessions) and `IoTFleetOrgAdministrator` (the AdministratorAccess policy, 1-hour sessions) | both exist |
-| [2.8](FIRST-TIME-SETUP.md#step-28-assign-them-to-groups-not-to-users) | `AdministratorAccess` assigned to the **group** `IoTFleetAdmins` on the **fleet account** only; `IoTFleetOrgAdministrator` assigned to `IoTFleetOrgAdmins` on the **management account**. Don't assign `AdministratorAccess` to the management account | both assignments are listed |
-| [2.9](FIRST-TIME-SETUP.md#step-29-check-it) | Open the AWS access portal URL and sign in | the portal lists both accounts. Keep the access portal URL and the Identity Center region at hand |
+| [2.5](FIRST-TIME-SETUP.md#step-25-create-the-groups) | Groups (exact names): `IoTFleetAdmins`, `IoTFleetOrgAdmins`, `IoTFleetIoTAdmins`, `IoTFleetOperators`, `IoTFleetBreakGlass` | all five exist |
+| [2.6](FIRST-TIME-SETUP.md#step-26-create-users) | Users, added to their groups (account administrator in `IoTFleetAdmins` and `IoTFleetOrgAdmins`; IoT administrator in `IoTFleetIoTAdmins`) | each accepted the invitation and registered MFA |
+| [2.7](FIRST-TIME-SETUP.md#step-27-render-the-policies) | On the workstation, no credentials: `workstation/2_create_folder-n-environment.sh --account <fleet account id>`, then `workstation/lib/policy.sh render --org-id <id> --management-account <id> --idc-region <region>` | `workstation/build/policies/` holds the files; hand them to the account administrator |
+| [2.8](FIRST-TIME-SETUP.md#step-28-create-the-two-administrator-permission-sets) | Permission sets `AdministratorAccess` (4-hour sessions) and `IoTFleetOrgAdministrator` (the AdministratorAccess policy, 1-hour sessions) | both exist |
+| [2.9](FIRST-TIME-SETUP.md#step-29-create-the-three-people-permission-sets) | Permission sets `IoTFleetIoTAdministrator`, `IoTFleetReadOnly`, `IoTFleetBreakGlass`, each with its rendered inline policy | all three exist |
+| [2.10](FIRST-TIME-SETUP.md#step-210-assign-them-to-groups-not-to-users) | Each group assigned its permission set on the **fleet account**; `IoTFleetOrgAdministrator` to `IoTFleetOrgAdmins` on the **management account** only | the assignments are listed |
+| [2.11](FIRST-TIME-SETUP.md#step-211-check-the-sign-in) | Open the AWS access portal URL and sign in | the portal lists each account with the right sets. Keep the access portal URL and the Identity Center region at hand |
+| [2.12](FIRST-TIME-SETUP.md#step-212-create-the-device-role-and-the-artifact-bucket) | Fleet account: the role `GreengrassV2TokenExchangeRole` (trust policy and inline policy) and the artifact bucket with its policy | both exist |
+| [2.13](FIRST-TIME-SETUP.md#step-213-attach-the-service-control-policy) | Management account: the service control policy `IoTFleetGuardrails`, attached to the fleet account | the fleet account is its only target |
+| [2.14](FIRST-TIME-SETUP.md#step-214-set-up-the-audit-trail-and-the-alerts) | The organization trail, and the alert topics and rules in the management and fleet accounts | every subscription email confirmed |
+| [2.15](FIRST-TIME-SETUP.md#step-215-create-the-stations-role-ec2-station-only) | **EC2 station only:** the station's role and instance profile | the role exists; Roles Anywhere stations skip this |
 
-## Part 3: AWS resources (workstation)
+## Part 3: AWS IoT setup (workstation, the IoT administrator)
 
-Run these on the **workstation**, from the `iot-fleet` directory you cloned in Step 1.2. Never run them on the management station; the scripts refuse to.
+Run these on the **workstation**, from the `iot-fleet` directory you cloned in Step 1.2, signed in as the IoT administrator. Never run them on the management station; the scripts refuse to. They hold no IAM, Organization or Identity Center rights, and a test checks that none of them makes such a change.
 
 ```bash
 workstation/1_install_aws-cli.sh                         # Step 3.1  AWS CLI v2
-workstation/2_configure_credentials.sh                   # Step 3.2  profile "fleet": fleet account, AdministratorAccess
-workstation/2_configure_credentials.sh --org             # Step 3.2  profile "fleet-org": management account, IoTFleetOrgAdministrator
-                                               #           (add --use-device-code to either if there's no local browser)
-export AWS_REGION=us-east-1                    #           optional; this is the default
-workstation/3_create_folder-n-environment.sh             # Step 3.3  writes workstation/env.sh; refuses the management account
-workstation/setup-org.sh --alert-email <address>       # Step 3.4  management account: permission sets, SCP, org trail, alerts
-workstation/4_create_s3-buckets-n-policy.sh              # Step 3.5  data and artifact buckets
-workstation/5_create-token-exchange-role-n-alias.sh      # Step 3.6  device role and role alias
-workstation/6_create_iot-core-device-policy.sh           # Step 3.7  IoTFleetCoreDevicePolicy
-workstation/7_create_iot-deployment-groups.sh            # Step 3.8  Base-Canary/Prod
-workstation/9_create_access-controls.sh --alert-email <address>   # Step 3.10 fleet account: session and root alerts
+workstation/3_configure_credentials.sh                   # Step 3.2  profile "fleet": fleet account, IoTFleetIoTAdministrator
+                                                         #           (add --use-device-code if there's no local browser)
+workstation/4_verify_console-setup.sh                    # Step 3.3  read-only: does the console setup match the repository?
+workstation/5_create_role-alias.sh                       # Step 3.4  the role alias for the device role
+workstation/6_create_iot-core-device-policy.sh           # Step 3.5  IoTFleetCoreDevicePolicy
+workstation/7_create_iot-deployment-groups.sh            # Step 3.6  Base-Canary/Prod
 ```
 
-Don't `export AWS_PROFILE=fleet-org`; `workstation/setup-org.sh` passes the profile itself. Confirm the subscription emails that Steps 3.4 and 3.10 trigger, one per region and account. Neither needs the management station, so run them now and the alerts are working while you build the station. From Step 3.4 on, the service control policy `IoTFleetGuardrails` lets only `IoTFleetStationRole` deploy, issue device certificates or open tunnels in the fleet account.
+If Step 3.3 reports `FAIL`, send the output to the account administrator, who fixes the console and pastes the named file again. The service control policy `IoTFleetGuardrails` lets only `IoTFleetStationRole` deploy, issue device certificates or open tunnels in the fleet account, so lifecycle work goes through `iotctl` on the management station, not the AWS CLI.
 
-### Step 3.9: The station's AWS role (EC2 option only; Roles Anywhere runs it as Step 4.5)
-
-```bash
-workstation/8_create_station-role.sh ec2
-```
-
-Then attach the instance profile `IoTFleetStationProfile` to the management station's instance, with IMDSv2 required.
-
-**On-premises VM:** skip Step 3.9 for now. It runs as Step 4.5.
-
-### Step 3.11: Check the result (optional)
-
-```bash
-workstation/lib/policy.sh render                         # every policy, offline, into workstation/build/policies/
-```
-
-When the SSO session expires (`Token has expired`), run `aws sso login --profile fleet` (or `fleet-org`), adding `--use-device-code` if there's no local browser. Steps 3.3 to 3.10 are safe to re-run.
+When the SSO session expires (`Token has expired`), run `aws sso login --profile fleet`, adding `--use-device-code` if there's no local browser. Steps 3.3 to 3.6 are safe to re-run.
 
 ## Part 4: Management station
 
@@ -159,12 +144,13 @@ sudo mgt-station/install.sh --env station.env
 
 ### Step 4.5: Roles Anywhere handoff (default; skip on EC2)
 
-This is Step 3.9 for an on-premises station. On the **workstation**, in the cloned `iot-fleet` directory:
+The station's role needs the CA that Step 4.4 created, so it is created now, in the console by the account administrator ([FIRST-TIME-SETUP.md, Step 4.5](FIRST-TIME-SETUP.md#step-45-roles-anywhere-handoff-on-premises-vm-only)). On the **workstation**, fetch the public CA certificate and give it to the account administrator:
 
 ```bash
 scp <you>@<management-station>:/etc/iot-fleet/rolesanywhere-ca.pem ca.pem
-workstation/8_create_station-role.sh rolesanywhere ca.pem   # prints RA_TRUST_ANCHOR_ARN, RA_PROFILE_ARN, RA_ROLE_ARN
 ```
+
+The account administrator creates the trust anchor `iot-fleet-station`, the role `IoTFleetStationRole` and the profile `iot-fleet-station`, and returns the three ARNs. Then run `workstation/4_verify_console-setup.sh --station`.
 
 On the **management station**, add the three `RA_*` lines to `station.env` and run the installer again:
 
@@ -185,9 +171,9 @@ iotctl endpoints                               # first AWS call; confirms the st
 Once `iotctl endpoints` works ([FIRST-TIME-SETUP.md, Part 5](FIRST-TIME-SETUP.md#part-5-track-administrator-access)):
 
 1. **Step 5.1, test the alert:** sign in to the access portal, open `AdministratorAccess` on the fleet account, and check that an `iot-fleet-access-elevated-session` alert email arrives.
-2. **Step 5.2, review:** check the members of `IoTFleetAdmins` and `IoTFleetOrgAdmins`, and optionally shorten the `AdministratorAccess` session.
+2. **Step 5.2, review:** check the members of `IoTFleetAdmins`, `IoTFleetOrgAdmins` and `IoTFleetIoTAdmins`, and optionally shorten the `AdministratorAccess` session.
 
-Administrator access to the fleet account is a standing assignment, tracked by alerts, with no approval step. Organization-level changes (`workstation/setup-org.sh`, the SCP) use `IoTFleetOrgAdministrator`. Every session alerts.
+Administrator access to the fleet account is a standing assignment, tracked by alerts, with no approval step. Organization-level changes (the SCP, permission sets, the trail) are the account administrator's, with `IoTFleetOrgAdministrator`. Every session alerts.
 
 ## Part 6: Build the device images (workstation)
 

@@ -17,7 +17,7 @@ EOF
 test_all_policies_render_and_lint() {
   render
   local f
-  for f in thing tes tes-trust art-bucket access-readonly access-breakglass fleet-scp; do
+  for f in thing tes tes-trust art-bucket station station-trust-ec2 access-readonly access-breakglass access-iotadmin fleet-scp; do
     assert_file "$T/p/$f.json"
     python3 -I -m json.tool "$T/p/$f.json" >/dev/null
   done
@@ -194,11 +194,58 @@ s = stmts(ro)
 assert not any(a.startswith("s3:") for a in acts(ro)), "read-only access reaches S3"
 assert s["ReadFleetLogs"]["Resource"] == "arn:aws:logs:us-east-1:111122223333:log-group:/aws/greengrass/*"
 d = stmts(bg)["DetachStationInstanceProfile"]["Condition"]["ArnEquals"]["ec2:InstanceProfile"]
-assert d == "arn:aws:iam::111122223333:instance-profile/IoTFleetStationProfile", d
+assert d == "arn:aws:iam::111122223333:instance-profile/IoTFleetStationRole", d
 '
   # the generic linter (no allowances) rejects both: the Resource "*" allow-lists are explicit
   run_fail python3 -I "$REPO/workstation/lib/adminfleet.py" check-policy "$T/p/access-readonly.json"
   run_fail python3 -I "$REPO/workstation/lib/adminfleet.py" check-policy "$T/p/access-breakglass.json"
+}
+
+test_iot_administrator_sets_up_iot_but_cannot_touch_iam_or_start_things() {
+  render
+  pycheck '
+def acts(doc): return {a for x in doc["Statement"] if x["Effect"] == "Allow" for a in lst(x["Action"])}
+ia, ro = load("access-iotadmin"), load("access-readonly")
+a = acts(ia)
+assert acts(ro) <= a, "the IoT administrator lacks a read-only view"
+# the setup it owns: device policy, role alias, rings
+assert {"iot:CreatePolicy", "iot:CreatePolicyVersion", "iot:DeletePolicyVersion", "iot:CreateRoleAlias",
+        "iot:CreateThingGroup", "iot:TagResource"} <= a
+# nothing that changes IAM, the organization or identity, and nothing that starts things on devices
+for x in a:
+    assert not x.startswith(("sts:", "sso:", "organizations:", "identitystore:", "rolesanywhere:Create",
+                             "rolesanywhere:Update", "rolesanywhere:Delete")), x
+    assert not x.endswith(":*"), x
+    if x.startswith("iam:"):
+        assert x in ("iam:PassRole", "iam:GetRole", "iam:GetRolePolicy", "iam:ListRolePolicies", "iam:GetInstanceProfile"), x
+    if x.startswith("s3:"):
+        assert x.split(":")[1].startswith(("Get", "List")), x
+for x in ("greengrass:CreateDeployment", "greengrass:CreateComponentVersion", "iot:OpenTunnel", "iot:CreateJob",
+          "iot:CreateCertificateFromCsr", "iot:AttachPolicy", "iot:AttachThingPrincipal", "iot:AddThingToThingGroup",
+          "iot:UpdateCertificate", "iot:CreateThing"):
+    assert x not in a, x
+s = stmts(ia)
+# it may pass the device role to IoT, that one role only
+assert s["PassDeviceRoleToIoT"]["Resource"] == "arn:aws:iam::111122223333:role/GreengrassV2TokenExchangeRole"
+assert s["PassDeviceRoleToIoT"]["Condition"] == {"StringEquals": {"iam:PassedToService": "credentials.iot.amazonaws.com"}}
+assert s["DevicePolicy"]["Resource"] == "arn:aws:iot:us-east-1:111122223333:policy/IoTFleetCoreDevicePolicy"
+assert s["RoleAlias"]["Resource"] == "arn:aws:iot:us-east-1:111122223333:rolealias/GreengrassV2TokenExchangeRoleAlias"
+assert s["ReadArtifacts"]["Resource"] == "arn:aws:s3:::iot-fleet-artifacts-111122223333/*"
+'
+  run_fail python3 -I "$REPO/workstation/lib/adminfleet.py" check-policy "$T/p/access-iotadmin.json"
+}
+
+test_iot_administrator_holds_none_of_the_actions_the_scp_reserves_for_the_station() {
+  render
+  python3 -I - "$T/p" <<'PY'
+import json, sys, os
+P = sys.argv[1]
+l = lambda x: x if isinstance(x, list) else [x]
+scp = {a for s in json.load(open(os.path.join(P, "fleet-scp.json")))["Statement"]
+       if s["Sid"] == "OnlyTheStationStartsThingsOnPis" for a in l(s["Action"])}
+held = {a for s in json.load(open(os.path.join(P, "access-iotadmin.json")))["Statement"] for a in l(s["Action"])}
+assert not (scp & held), scp & held
+PY
 }
 
 fleetpy_env() { (set -a; . "$REPO/tests/fixtures/env.sh"; python3 -I "$REPO/workstation/lib/adminfleet.py" "$@"); }
@@ -253,7 +300,8 @@ for a in ("iot:UpdateCertificate", "greengrass:CancelDeployment", "iot:CancelJob
           "rolesanywhere:DisableTrustAnchor", "rolesanywhere:DisableProfile", "ec2:DisassociateIamInstanceProfile"):
     assert a not in denied, a
 au = s["OnlyAdministratorsChangeFleetAudit"]
-assert "cloudtrail:StopLogging" in au["Action"] and "events:DeleteRule" in au["Action"]
+assert "events:DeleteRule" in au["Action"] and "sns:SetTopicAttributes" in au["Action"]
+assert not any(a.startswith("cloudtrail:") for a in au["Action"]), "the trail is the organization's, not the fleet account's"
 assert au["Condition"]["ArnNotLike"]["aws:PrincipalArn"].endswith("AWSReservedSSO_AdministratorAccess_*")
 assert all(":111122223333:" in r for r in au["Resource"]), au["Resource"]
 assert s["StayInTheOrganization"]["Action"] == "organizations:LeaveOrganization"

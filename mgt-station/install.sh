@@ -53,7 +53,7 @@ done
 slib check-env "$envfile" --allow-missing-ra >/dev/null
 kv() { sed -n "s/^\(export \)\{0,1\}$1=\(.*\)$/\2/p" "$envfile" | tail -1 | tr -d '"'"'"; }
 MODE="$(kv CRED_MODE)"; HOST="$(kv STATION_HOST)"; EDGE_IP="$(kv STATION_EDGE_IP)"
-# Roles Anywhere: the RA_* ARNs come from Step 3.9, which needs the CA this script
+# Roles Anywhere: the RA_* ARNs come from Step 4.5 (the account administrator's console work), which needs the CA this script
 # creates. So the first run may lack them: install everything else, and finish on re-run.
 RA_PENDING=0
 if [ "$MODE" = rolesanywhere ]; then
@@ -216,7 +216,7 @@ render enrolld-unit  "$ROOT/etc/systemd/system/iot-enrolld.service" 0644
 render renew-unit    "$ROOT/etc/systemd/system/iot-fleet-renew-certs.service" 0644
 render renew-timer   "$ROOT/etc/systemd/system/iot-fleet-renew-certs.timer" 0644
 if [ "$RA_PENDING" = 1 ]; then
-  warn "Roles Anywhere ARNs (RA_*) not set yet: AWS access is not configured. This is expected on the first run. Next (docs/FIRST-TIME-SETUP.md, Step 4.5): on the workstation, copy /etc/iot-fleet/rolesanywhere-ca.pem and run workstation/8_create_station-role.sh rolesanywhere ca.pem; add the printed RA_* lines to station.env here; run install.sh again."
+  warn "Roles Anywhere ARNs (RA_*) not set yet: AWS access is not configured. This is expected on the first run. Next (docs/FIRST-TIME-SETUP.md, Step 4.5): on the workstation, copy /etc/iot-fleet/rolesanywhere-ca.pem and give it to the AWS account administrator, who creates the trust anchor, the role and the profile in the console; add the three RA_* lines to station.env here; run install.sh again."
 else
   slib check-env "$envfile" >/dev/null   # full validation, RA_* now required
   render aws-config  "$ROOT$STATE/.aws/config" 0600
