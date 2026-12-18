@@ -62,8 +62,8 @@ Click-by-click instructions for each step: [FIRST-TIME-SETUP.md, Part 2](FIRST-T
 
 | Step | Do this | Done when |
 |---|---|---|
-| [2.1](FIRST-TIME-SETUP.md#step-21-secure-the-root-user) | Root user: MFA on, no access keys | root has MFA and no keys |
-| [2.2](FIRST-TIME-SETUP.md#step-22-create-the-organization-and-the-fleet-account) | An AWS Organization (all features) with one new member account, the **fleet account** (for example `iot-fleet`). Root MFA on each account | both accounts are listed |
+| [2.1](FIRST-TIME-SETUP.md#step-21-secure-the-management-accounts-root-user) | Root user: MFA on, no access keys | root has MFA and no keys |
+| [2.2](FIRST-TIME-SETUP.md#step-22-create-the-organization-unit-and-the-fleet-account) | An AWS Organization (all features) with one new member account, the **fleet account** (for example `iot-fleet`). Root MFA on each account | both accounts are listed |
 | [2.3](FIRST-TIME-SETUP.md#step-23-enable-iam-identity-center) | IAM Identity Center enabled as an **organization instance** | the dashboard shows it; note its region |
 | [2.4](FIRST-TIME-SETUP.md#step-24-require-mfa-at-every-sign-in) | MFA required at every sign-in | the setting shows "every time" |
 | [2.5](FIRST-TIME-SETUP.md#step-25-create-the-groups) | Groups (exact names): `IoTFleetAdmins`, `IoTFleetOrgAdmins`, `IoTFleetIoTAdmins`, `IoTFleetOperators`, `IoTFleetBreakGlass` | all five exist |

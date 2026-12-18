@@ -11,7 +11,7 @@ The guide has five parts and two duties:
 
 One person can hold both duties in a small lab, through different groups.
 
-Every action is a numbered **Step P.N**: Part *P*, step *N* within it. Each part opens with a list of its steps, and each step opens with a status line that says where it runs, what must be finished first, and how you know it worked. Everything else in this repository (the other documents, script messages and tests) refers to steps by the same numbers.
+Every action is a numbered **Step P.N**: Part *P*, step *N* within it. Each part opens with a list of its steps. Everything else in this repository (the other documents, script messages and tests) refers to steps by the same numbers.
 
 | Part | Where | What you do | Steps |
 |---|---|---|---|
@@ -72,24 +72,26 @@ Steps in this part: **1.1** check requirements and install the base tools · **1
 
 ### Step 1.1: Check requirements and install the base tools
 
-> **Where:** workstation · **Needs:** nothing · **Done when:** `git --version` and `python3 --version` work (the AWS CLI comes in Step 3.1)
-
 - **Operating system:** Ubuntu 24.04 (desktop, server, a VM, or WSL2 on Windows). Other recent Debian-based systems usually work, but the commands here are tested on Ubuntu 24.04.
 - **Size of a VM:** **4 GB RAM, 2 or more CPUs and a 60 GB disk** (40 GB at the very least). A workstation that only does the AWS setup runs in much less, but building device images needs about 25 GB free for one platform and 50 GB for both ([DEVICE-SETUP.md](DEVICE-SETUP.md#what-you-need)), and a failed build is expensive to find out about late. The Ubuntu Server installer's default layout (LVM) may allocate only about half the disk to `/`; after installing, check with `df -h /`, and extend it with `sudo lvextend -r -l +100%FREE /dev/ubuntu-vg/ubuntu-lv` if needed. An x86-64 host is best: it runs the Pi image's arm64 chroot through `qemu-user-static`, slowly but correctly.
 - **Network:** internet access (AWS, GitHub, Ubuntu package mirrors) and SSH access to the management station. The workstation does not need to be on the device network.
 - **A web browser** for the AWS sign-in (IAM Identity Center opens a browser page to approve the login).
 
-Install the base tools, which the AWS scripts and `tests/run.sh` use. Most are already on Ubuntu:
+First, ensure operating system packages are current:
 
 ```bash
-sudo apt install -y git curl unzip openssl python3 openssh-client
+sudo apt update && sudo apt upgrade -y
+```
+
+Next, install the base tools, which the AWS scripts and `tests/run.sh` use. Most are already on Ubuntu:
+
+```bash
+sudo apt install -y git binutils curl unzip openssl python3 openssh-client
 ```
 
 The AWS CLI is installed by a script in Step 3.1. Do not use the Ubuntu `awscli` package, which is version 1.
 
 ### Step 1.2: Get the repository
-
-> **Where:** workstation · **Needs:** Step 1.1 · **Done when:** `tests/run.sh` ends with `ALL CHECKS PASSED`
 
 Clone the repository on the workstation. This clone is **the workstation's clone**; the management station gets its own in Step 4.2. Everything you run on the workstation is in `workstation/`; the management station never runs or installs those files.
 
@@ -104,13 +106,11 @@ Every script the documentation invokes is committed executable (Git mode `100755
 
 ### Step 1.3: Install the image-building tools
 
-> **Where:** workstation · **Needs:** Step 1.2 · **Done when:** the packages below are installed. **Optional now:** nothing before Part 6 of [QUICK-START.md](QUICK-START.md) or [DEVICE-SETUP.md](DEVICE-SETUP.md) needs them
-
 | For | Install | Notes |
 |---|---|---|
 | Edge image build | `sudo apt install -y xz-utils qemu-utils qemu-user-static binfmt-support cloud-guest-utils e2fsprogs gpg ubuntu-keyring ubuntu-cloudimage-keyring` | `workstation/image/build-image.sh` loop-mounts images and chroots into them (needs `sudo`). `qemu-user-static` lets an `x86_64` workstation run the arm64 Pi image's chroot; `qemu-utils` converts the NUC cloud image; the keyrings verify Ubuntu's signed checksums |
-| Component artifacts | `sudo apt install -y binutils ubuntu-keyring` (apt, `dpkg-deb` and python3 are already there) | `workstation/components/build-artifact.sh` builds self-contained per-architecture component zips ([RELEASE-MANAGEMENT.md](RELEASE-MANAGEMENT.md#extending-the-registry)) |
-| Writing devices | Pi: [Raspberry Pi Imager](https://www.raspberrypi.com/software/) (`sudo snap install rpi-imager`) and an SD-card reader. NUC: a USB SSD enclosure or an Ubuntu live USB, and a USB stick for tokens | See [DEVICE-SETUP.md](DEVICE-SETUP.md#3-write-the-image-workstation-or-the-nuc) |
+| Component artifacts | `sudo apt install -y ubuntu-keyring` (apt, `dpkg-deb` and python3 are already there) | `workstation/components/build-artifact.sh` builds self-contained per-architecture component zips ([RELEASE-MANAGEMENT.md](RELEASE-MANAGEMENT.md#extending-the-registry)) |
+| Writing devices | Pi: [Raspberry Pi Imager](https://www.raspberrypi.com/software/) (`sudo apt install rpi-imager`) and an SD-card reader. NUC: a USB SSD enclosure or an Ubuntu live USB, and a USB stick for tokens | See [DEVICE-SETUP.md](DEVICE-SETUP.md#3-write-the-image-workstation-or-the-nuc) |
 
 **WSL2 note:** WSL2 works for the AWS setup. Image builds need loop devices and binfmt, which a default WSL2 kernel may not offer; a native Ubuntu workstation or VM is the safer choice. WSL2 cannot see SD-card readers by default, so run Raspberry Pi Imager on Windows instead.
 
@@ -133,13 +133,15 @@ This split is needed because a service control policy never applies to the manag
 
 **How to read the navigation.** Each step starts with the console page to open, then the menu items to click, written like **Settings → Authentication**. In IAM Identity Center, the menu is the left-hand panel. The **region selector** is at the top right of the console. Steps 2.3 to 2.11 only work in the region where you enabled Identity Center (Step 2.3), so check the selector first. AWS renames console items from time to time; if a label differs, pick the nearest match.
 
-Steps in this part: **2.1** root user · **2.2** Organization and accounts · **2.3** Identity Center · **2.4** MFA · **2.5** groups · **2.6** users · **2.7** render the policies · **2.8** administrator permission sets · **2.9** people permission sets · **2.10** assignments · **2.11** sign-in check · **2.12** device role and artifact bucket · **2.13** service control policy · **2.14** audit trail and alerts · **2.15** EC2 station role (optional).
+Steps in this part: **2.1** management account root user · **2.2** Organization and accounts · **2.3** Identity Center · **2.4** MFA · **2.5** groups · **2.6** users · **2.7** render the policies · **2.8** administrator permission sets · **2.9** people permission sets · **2.10** assignments · **2.11** sign-in check · **2.12** device role and artifact bucket · **2.13** service control policy · **2.14** audit trail and alerts · **2.15** EC2 station role (optional).
 
-### Step 2.1: Secure the root user
+### Step 2.1: Secure the management account's root user
 
 > **Where:** AWS console, signed in as root · **Account:** management account · **Needs:** nothing · **Done when:** the root user has MFA and no access keys
 
-1. Go to <https://console.aws.amazon.com>, choose **Root user**, and sign in with the account's email address.
+This is the root user of the account that becomes the Organization's management account. The fleet account is created in Step 2.2 and has its own, separate root user.
+
+1. Go to <https://console.aws.amazon.com>, choose **Root user**, and sign in with the management account's email address.
 2. At the top right, click your account name and choose **Security credentials**.
 3. Under **Multi-factor authentication (MFA)**, choose **Assign MFA device**, and follow the prompts (a hardware key if you have one).
 4. Under **Access keys**, **Delete** any key listed.
@@ -147,15 +149,15 @@ Steps in this part: **2.1** root user · **2.2** Organization and accounts · **
 
 The root user can't be restricted or locked out, so after this setup it's for emergencies only, and any use of it sends an alert (Step 2.14).
 
-### Step 2.2: Create the Organization and the fleet account
+### Step 2.2: Create the Organization Unit and the fleet account
 
 > **Where:** AWS console · **Account:** management account · **Needs:** Step 2.1 · **Done when:** the Organization lists the management account and the fleet account, each with root MFA
 
-**Create the Organization.** Go to the [AWS Organizations console](https://console.aws.amazon.com/organizations/v2/home) and choose **Create an organization**. Leave **all features** on. The account you are signed in to becomes the **management account**. AWS may email a verification link to that account's address: open it.
+**Create the Organization Unit.** Go to the [AWS Organizations console](https://console.aws.amazon.com/organizations/v2/home) and choose **Create an organization**. Use the account name `IOT-OU` and leave **all features** on. The account you are signed in to becomes the **management account**. AWS may email a verification link to that account's address: open it.
 
 **Create the fleet account.** In Organizations, open **AWS accounts**, then choose **Add an AWS account → Create an AWS account**. Use the account name `iot-fleet` and an email address no other AWS account uses. Leave the **IAM role name** at its default (`OrganizationAccountAccessRole`).
 
-**Secure the new account's root user.** Go to <https://console.aws.amazon.com>, choose **Root user**, enter the new account's email address, and choose **Forgot password?** to set one. Then repeat Step 2.1 in that account (MFA, no access keys). Sign out, then sign back in to the management account for the next steps.
+**Secure the fleet account's root user.** The fleet account is a separate AWS account, and it has its own root user, tied to the email address you gave it. This is not the root user from Step 2.1. Organizations creates it without a password. Go to <https://console.aws.amazon.com>, choose **Root user**, enter the fleet account's email address, and choose **Forgot password?** to set a password. Then repeat Step 2.1 in this account: assign MFA and delete any access keys. Sign out, then sign back in to the management account for the next steps.
 
 ### Step 2.3: Enable IAM Identity Center
 
