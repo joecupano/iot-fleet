@@ -128,26 +128,6 @@ PRIV="$ROOT$ETC/private" RA="$ROOT$STATE/rolesanywhere"
 no_link() { local p; for p in "$@"; do [ ! -L "$p" ] || die "$p is a symbolic link; refusing to continue"; done; }
 no_link "$PRIV" "$ROOT$STATE/ca" "$ROOT$STATE/ca/ca.key" "$RA" "$RA/ca.key" "$RA/cert.pem" "$RA/key.pem" "$RA/certs"
 install -d -m 0700 "$PRIV"; own root:root "$PRIV"
-# Migrate an older install, which kept the CA keys in iot-fleet's state directory.
-if [ -s "$ROOT$STATE/ca/ca.key" ] && [ ! -e "$PRIV/station-ca.key" ]; then
-  install -m 0644 "$ROOT$STATE/ca/ca.pem" "$ROOT$ETC/station-ca.pem"
-  mv "$ROOT$STATE/ca/ca.key" "$PRIV/station-ca.key"
-  rm -f "$ROOT$STATE/ca/ca.pem" "$ROOT$STATE/ca/ca.srl"; rmdir "$ROOT$STATE/ca" 2>/dev/null || true
-  log "moved the station CA key to $ETC/private (root only)"
-fi
-if [ -s "$RA/ca.key" ] && [ ! -e "$PRIV/rolesanywhere-ca.key" ]; then
-  install -m 0644 "$RA/ca.pem" "$ROOT$ETC/rolesanywhere-ca.pem"
-  mv "$RA/ca.key" "$PRIV/rolesanywhere-ca.key"
-  rm -f "$RA/ca.pem" "$RA/ca.srl" "$RA/ext" "$RA/station.csr"
-  log "moved the Roles Anywhere CA key to $ETC/private (root only)"
-fi
-if [ -s "$RA/cert.pem" ] && [ -s "$RA/key.pem" ] && [ ! -e "$RA/current" ]; then
-  ts="$(date -u -d "$(openssl x509 -in "$RA/cert.pem" -noout -startdate | sed 's/^notBefore=//')" +%Y%m%dT%H%M%SZ)"
-  install -d -m 0700 "$RA/certs" "$RA/certs/$ts"
-  mv "$RA/cert.pem" "$RA/key.pem" "$RA/certs/$ts/"
-  ln -s "certs/$ts" "$RA/current"
-  log "moved the Roles Anywhere client certificate to $STATE/rolesanywhere/current"
-fi
 
 # Station CA: Pis pin it from their image; it signs the enrollment broker's certificate.
 if [ ! -s "$PRIV/station-ca.key" ]; then

@@ -4,7 +4,14 @@ This document takes you from nothing to a working management station, connected 
 
 ## How to follow this guide
 
-The guide has five parts, for two duties. The **AWS account administrator** maintains the Organization, accounts, identities, groups, IAM and policies, and does all of that in the console (Part 2), before any script runs. The **AWS IoT administrator** maintains the edge devices, their lifecycle and the fixture services through AWS IoT and Greengrass, and may use the AWS CLI (Part 3). One person can hold both duties in a small lab, through different groups. Every action is a numbered **Step P.N**: Part *P*, step *N* within it. Each part opens with a list of its steps, and each step opens with a status line that says where it runs, what must be finished first, and how you know it worked. Everything else in this repository (the other documents, script messages and tests) refers to steps by the same numbers.
+The guide has five parts and two duties:
+
+- The **AWS account administrator** maintains the Organization, accounts, identities, groups, IAM and policies. All of that is console work (Part 2), done before any script that signs in to AWS.
+- The **AWS IoT administrator** maintains the edge devices, their lifecycle and the fixture services through AWS IoT and Greengrass, and may use the AWS CLI (Part 3).
+
+One person can hold both duties in a small lab, through different groups.
+
+Every action is a numbered **Step P.N**: Part *P*, step *N* within it. Each part opens with a list of its steps, and each step opens with a status line that says where it runs, what must be finished first, and how you know it worked. Everything else in this repository (the other documents, script messages and tests) refers to steps by the same numbers.
 
 | Part | Where | What you do | Steps |
 |---|---|---|---|
@@ -26,7 +33,7 @@ Related documents: [SECURITY-MODEL.md](SECURITY-MODEL.md) explains the keys, rol
 
 | Machine | What it is | Who uses it | Holds |
 |---|---|---|---|
-| **Administrator workstation** | your own Ubuntu laptop, desktop or VM | the person setting up AWS and the management station | your personal AWS sign-in (short-lived), build tools, a clone of this repository |
+| **Administrator workstation** | your own Ubuntu laptop, desktop or VM | the IoT administrator, who builds images and sets up the management station | a short-lived `IoTFleetIoTAdministrator` sign-in, build tools, a clone of this repository |
 | **Management station** | a dedicated Ubuntu 24.04 server or VM (on-premises or EC2) | administrators, through `iotctl` only | the fleet's secrets and its AWS role. No build tools, no personal AWS credentials |
 | **Edge devices (Raspberry Pi, Intel NUC)** | the edge devices in the field | nobody logs in directly | each device's own private key, created on the device |
 
@@ -620,7 +627,7 @@ Members of `IoTFleetBreakGlass` sign in to the AWS access portal and choose `IoT
 - deactivate or revoke a device certificate (IoT Core → Security → Certificates)
 - cancel a deployment (IoT Greengrass → Deployments)
 - close a tunnel
-- cut off the management station's AWS access: disable the Roles Anywhere trust anchor `iot-fleet-station`, or detach `IoTFleetStationProfile` from its EC2 instance
+- cut off the management station's AWS access: disable the Roles Anywhere trust anchor `iot-fleet-station`, or detach the instance profile `IoTFleetStationRole` from its EC2 instance
 
 Nothing in break-glass can deploy, issue or grant anything, and the service control policy doesn't block these stop actions. Undoing a break-glass action, such as re-enabling the trust anchor, needs `AdministratorAccess` ([above](#administrator-access-for-later-changes)).
 

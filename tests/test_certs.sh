@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Management station certificates: mgt-station/renew-certs.sh (issue, renew, status),
-# root-only CA keys, migration from the older layout, and `iotctl station`.
+# root-only CA keys, and `iotctl station`.
 source "$(dirname "$0")/lib.sh"
 SENV="$REPO/tests/fixtures/station.env"
 RC="$REPO/mgt-station/renew-certs.sh"
@@ -91,25 +91,6 @@ test_broker_reissued_when_station_address_changes() {
   run_ok "$REPO/mgt-station/install.sh" --env "$T/ip.env"
   openssl x509 -in "$(sf /etc/iot-fleet/mqtt/server.crt)" -noout -ext subjectAltName | grep -q 'IP Address:192.0.2.10'
   assert_contains "$OUT" "address changed"
-}
-
-test_install_migrates_old_layout_without_changing_cas() {
-  ra_station
-  local sca rca; sca="$(sha256sum < "$(sf /etc/iot-fleet/private/station-ca.key)")"; rca="$(sha256sum < "$(sf /etc/iot-fleet/private/rolesanywhere-ca.key)")"
-  # rebuild the layout an older install.sh left behind
-  local S; S="$(sf /var/lib/iot-fleet)"
-  mkdir -p "$S/ca"; mv "$(sf /etc/iot-fleet/private/station-ca.key)" "$S/ca/ca.key"; cp "$(sf /etc/iot-fleet/station-ca.pem)" "$S/ca/ca.pem"
-  mv "$(sf /etc/iot-fleet/private/rolesanywhere-ca.key)" "$S/rolesanywhere/ca.key"; cp "$(sf /etc/iot-fleet/rolesanywhere-ca.pem)" "$S/rolesanywhere/ca.pem"
-  local cur; cur="$(current)"; mv "$S/rolesanywhere/$cur/cert.pem" "$S/rolesanywhere/$cur/key.pem" "$S/rolesanywhere/"
-  rm -rf "$S/rolesanywhere/current" "$S/rolesanywhere/certs"
-  run_ok "$REPO/mgt-station/install.sh" --env "$T/ra.env"
-  assert_contains "$OUT" "moved the station CA key"
-  assert_eq "$(sha256sum < "$(sf /etc/iot-fleet/private/station-ca.key)")" "$sca"
-  assert_eq "$(sha256sum < "$(sf /etc/iot-fleet/private/rolesanywhere-ca.key)")" "$rca"
-  assert_no_file "$S/ca"; assert_no_file "$S/rolesanywhere/ca.key"; assert_no_file "$S/rolesanywhere/cert.pem"
-  openssl verify -CAfile "$(sf /etc/iot-fleet/rolesanywhere-ca.pem)" "$(sf $RAD/current/cert.pem)" >/dev/null
-  [[ "$(current)" =~ ^certs/[0-9]{8}T[0-9]{6}Z$ ]] || fail "unexpected current: $(current)"
-  assert_no_aws
 }
 
 test_install_refuses_to_replace_a_lost_ca_key() {
