@@ -149,11 +149,11 @@ This is the root user of the account that becomes the Organization's management 
 
 The root user can't be restricted or locked out, so after this setup it's for emergencies only, and any use of it sends an alert (Step 2.14).
 
-### Step 2.2: Create the Organization Unit and the fleet account
+### Step 2.2: Create the Organization and fleet account
 
 > **Where:** AWS console · **Account:** management account · **Needs:** Step 2.1 · **Done when:** the Organization lists the management account and the fleet account, each with root MFA
 
-**Create the Organization Unit.** Go to the [AWS Organizations console](https://console.aws.amazon.com/organizations/v2/home) and choose **Create an organization**. Use the account name `IOT-OU` and leave **all features** on. The account you are signed in to becomes the **management account**. AWS may email a verification link to that account's address: open it.
+**Create the Organization account.** Go to the [AWS Organizations console](https://console.aws.amazon.com/organizations/v2/home) and choose **Create an organization**. Use the account name `iot-org` and leave **all features** on. The account you are signed in to becomes the **management account**. AWS may email a verification link to that account's address: open it.
 
 **Create the fleet account.** In Organizations, open **AWS accounts**, then choose **Add an AWS account → Create an AWS account**. Use the account name `iot-fleet` and an email address no other AWS account uses. Leave the **IAM role name** at its default (`OrganizationAccountAccessRole`).
 
