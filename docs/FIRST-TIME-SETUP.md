@@ -153,9 +153,11 @@ The root user can't be restricted or locked out, so after this setup it's for em
 
 > **Where:** AWS console · **Account:** management account · **Needs:** Step 2.1 · **Done when:** the Organization lists the management account and the fleet account, each with root MFA
 
-**Create the Organization account.** Go to the [AWS Organizations console](https://console.aws.amazon.com/organizations/v2/home) and choose **Create an organization**. Use the account name `iot-org` and leave **all features** on. The account you are signed in to becomes the **management account**. AWS may email a verification link to that account's address: open it.
+**Create the Organization.** Go to the [AWS Organizations console](https://console.aws.amazon.com/organizations/v2/home) and choose **Create an organization**. Leave **all features** on. The account you are signed in to becomes the **management account**. Optionally rename it `iot-management` under **Account** settings: a name that says its role keeps it apart from the organizational unit and the fleet account. AWS may email a verification link to that account's address: open it.
 
 **Create the fleet account.** In Organizations, open **AWS accounts**, then choose **Add an AWS account → Create an AWS account**. Use the account name `iot-fleet` and an email address no other AWS account uses. Leave the **IAM role name** at its default (`OrganizationAccountAccessRole`).
+
+**Create the organizational unit.** In Organizations, open **AWS accounts**, tick **Root**, and choose **Actions → Create new** under **Organizational unit**. Name it `IOT-OU`, then move `iot-fleet` into it (tick the account, **Actions → Move**). Fleet accounts live in this unit.
 
 **Secure the fleet account's root user.** The fleet account is a separate AWS account, and it has its own root user, tied to the email address you gave it. This is not the root user from Step 2.1. Organizations creates it without a password. Go to <https://console.aws.amazon.com>, choose **Root user**, enter the fleet account's email address, and choose **Forgot password?** to set a password. Then repeat Step 2.1 in this account: assign MFA and delete any access keys. Sign out, then sign back in to the management account for the next steps.
 
@@ -188,7 +190,7 @@ In the IAM Identity Center console, choose **Groups** in the left menu, then **C
 |---|---|---|
 | `IoTFleetAdmins` | the **AWS account administrators**: the person or people doing this setup and making later planned changes | `AdministratorAccess` on the fleet account, as a standing assignment. Every session it starts sends an alert |
 | `IoTFleetOrgAdmins` | the account administrators trusted with the Organization itself (one or two people) | `IoTFleetOrgAdministrator` on the management account |
-| `IoTFleetIoTAdmins` | the **AWS IoT administrators**: who maintain the devices, their lifecycle and the fixture services | `IoTFleetIoTAdministrator` on the fleet account (Step 2.9) |
+| `IoTFleetIoTAdmins` | the **AWS IoT administrators**: who maintain the devices, their lifecycle and the fixture services | `IoTFleetIoTAdministrator` on the fleet account (Step 2.10) |
 | `IoTFleetOperators` | people who watch the fleet in the console | `IoTFleetReadOnly` on the fleet account |
 | `IoTFleetBreakGlass` | a small group, ideally not the same people as the operators | `IoTFleetBreakGlass` on the fleet account, for emergencies only |
 
@@ -198,12 +200,12 @@ In the IAM Identity Center console, choose **Groups** in the left menu, then **C
 
 1. In the IAM Identity Center console, choose **Users** in the left menu, then **Add user**.
 2. Enter a **Username**, **Email address**, **First name** and **Last name** for yourself, and choose **Next**.
-3. On the groups page, tick the groups for this user (for the account administrator during setup: `IoTFleetAdmins` and `IoTFleetOrgAdmins`; for the IoT administrator: `IoTFleetIoTAdmins`), choose **Next**, then **Add user**. Repeat for anyone else.
+3. On the groups page, tick the groups for this user (for the account administrator during setup: `IoTFleetAdmins` and `IoTFleetOrgAdmins`; for the IoT administrator: `IoTFleetIoTAdmins`; in a one-person lab, tick all three), choose **Next**, then **Add user**. Repeat for anyone else.
 4. AWS emails each person an invitation. Open yours, accept it, set a password, and register an MFA device when asked.
 
 ### Step 2.7: Render the policies
 
-> **Where:** workstation, no AWS credentials · **Account:** none · **Needs:** Steps 1.2 and 2.2 (you need the fleet account ID) · **Done when:** `workstation/build/policies/` holds the files named in Steps 2.8 to 2.15, and the account administrator has them
+> **Where:** workstation, no AWS credentials · **Account:** none · **Needs:** Steps 1.2, 2.2 and 2.3 (you need the fleet account ID and the Identity Center region) · **Done when:** `workstation/build/policies/` holds the files named in Steps 2.8 to 2.15, and the account administrator has them
 
 The console steps below paste policy text. The repository generates that text, so what you paste is what the tests check. Rendering needs the fleet account ID, the Organization ID and the management account ID (all on the Organizations console), and no AWS credentials. The IoT administrator, or anyone with a clone, runs it and hands the folder to the account administrator. The files hold account IDs and names, no secrets.
 
