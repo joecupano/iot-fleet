@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# Step 2: working folders, env.sh (resource names) and the rendered policies.
+# Step 2.7: working folders, env.sh (resource names) and the rendered policies.
 #
 #   workstation/2_create_folder-n-environment.sh --account <12-digit fleet account id> [--region us-east-1] [--force]
 #
@@ -44,7 +44,7 @@ export ACCOUNT_ID=\${ACCOUNT_ID:-$account}
 export ART_BUCKET=iot-fleet-artifacts-\${ACCOUNT_ID}
 export TES_ROLE=GreengrassV2TokenExchangeRole
 export TES_ALIAS=GreengrassV2TokenExchangeRoleAlias
-export DEVICE_POLICY=IoTFleetCoreDevicePolicy         # scoped per-device IoT policy (Step 6)
+export DEVICE_POLICY=IoTFleetCoreDevicePolicy         # scoped per-device IoT policy (Step 3.5)
 ENV
 fi
 

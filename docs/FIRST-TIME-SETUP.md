@@ -46,7 +46,7 @@ Each row finishes before the next starts.
 | 1.1 | workstation | check requirements, install the base tools |
 | 1.2 | workstation | clone this repository, run the offline tests |
 | 1.3 | workstation | install the image-building tools (can wait until [DEVICE-SETUP.md](DEVICE-SETUP.md)) |
-| 2.1 to 2.6 | AWS console (management account), account administrator | root MFA, the Organization and the fleet member account, IAM Identity Center, MFA for every sign-in, groups (including `IoTFleetIoTAdmins`), users |
+| 2.1 to 2.6 | AWS console (management account), account administrator | root MFA, the Organization (or an existing one), the `IOT-OU` and `IOT-WORKLOADS-OU` units, the fleet member account and any workload accounts, IAM Identity Center, MFA for every sign-in, groups (including `IoTFleetIoTAdmins`), users |
 | 2.7 | workstation, no credentials | `workstation/2_create_folder-n-environment.sh`, `workstation/lib/policy.sh render`: the policy text for Steps 2.8 to 2.15 |
 | 2.8 to 2.11 | AWS console (management account), account administrator | administrator and people permission sets (including `IoTFleetIoTAdministrator`), assignments, a sign-in check |
 | 2.12 to 2.14 | AWS console (fleet account, management account), account administrator | the device role and artifact bucket, the service control policy, the organization trail and alerts; confirm the alert emails |
@@ -118,22 +118,29 @@ Every script the documentation invokes is committed executable (Git mode `100755
 
 ## Part 2: AWS console setup (by hand)
 
-**Part 2 is the AWS account administrator's duty, and it is all console work.** The account administrator maintains the Organization, the accounts, identities, groups, IAM and policies. Steps 2.1 to 2.6 are signed in as the root user or an existing IAM administrator of the account that becomes the Organization's management account; later steps use the `IoTFleetOrgAdministrator` and `AdministratorAccess` sessions that Steps 2.8 to 2.11 create. Nothing here is done by a script that holds IAM or Organization rights: the only script is Step 2.7, which needs no credentials and only writes the policy text to paste. Every script in Part 3 depends on Part 2. These steps assume a fresh start: an AWS account with no fleet resources in it.
+**Part 2 is the AWS account administrator's duty, and it is all console work.** The account administrator maintains the Organization, the accounts, identities, groups, IAM and policies. Steps 2.1 to 2.6 are signed in as the root user or an existing IAM administrator of the account that becomes the Organization's management account; later steps use the `IoTFleetOrgAdministrator` and `AdministratorAccess` sessions that Steps 2.8 to 2.11 create. Nothing here is done by a script that holds IAM or Organization rights: the only script is Step 2.7, which needs no credentials and only writes the policy text to paste. Every script in Part 3 depends on Part 2.
+
+**A fresh start or an existing Organization.** The steps are written for a fresh start: a standalone AWS account that becomes the Organization's management account. If the fleet joins an AWS Organization that already exists, follow the same steps, and where a step has an **Existing Organization** note, do what the note says instead. In both cases the fleet's own resources are new: the steps assume no fleet resources exist yet. In an existing Organization, Steps 2.1 to 2.6 are done by an existing administrator of the management account, not as the root user.
 
 The workstation scripts only *sign in* to an existing IAM Identity Center. They create no users, no groups, no accounts and no IAM resources. If you skip Part 2, the browser sign-in in Step 3.2 asks for an Identity Center user that does not exist yet.
 
-**The fleet lives in its own AWS account.** You use an AWS Organization with two accounts:
+**The fleet lives in its own AWS account.** You use an AWS Organization with these accounts:
 
-| Account | Holds | Who signs in |
-|---|---|---|
-| **management account** (the Organization's) | the Organization, IAM Identity Center, the service control policy, the organization trail. No fleet resources | rarely: Organization-level changes only |
-| **fleet account** (for example `iot-fleet`), a member | the fleet's IAM roles, bucket, IoT resources and alerts; the management station's role | the management station (its role); people through their permission sets |
+| Account | Organizational unit | Holds | Who signs in |
+|---|---|---|---|
+| **management account** (the Organization's) | none (under **Root**) | the Organization, IAM Identity Center, the service control policy, the organization trail. No fleet resources | rarely: Organization-level changes only |
+| **fleet account** (for example `iot-fleet`), a member | `IOT-OU` (edge infrastructure) | the fleet's IAM roles, bucket, IoT resources and alerts; the management station's role | the management station (its role); people through their permission sets |
+| **workload accounts** (optional, for example `iot-workload-<name>`), members | `IOT-WORKLOADS-OU` (edge workloads) | each workload team's own AWS resources. Nothing this repository creates | that workload's administrators (`IoTFleetWorkloadAdmins`) |
 
-This split is needed because a service control policy never applies to the management account, so only a member account can be guarded by one. It also keeps fleet administrators out of the Organization itself.
+**The fleet's region is `us-east-1`.** Every IoT resource and every fleet resource the guide creates (the bucket, the trail, the alerts, AWS IoT and Greengrass, Roles Anywhere) is in `us-east-1`. Only IAM Identity Center may be in another region, if the Organization already has it there.
+
+This split is needed because a service control policy never applies to the management account, so only a member account can be guarded by one. It also keeps fleet administrators out of the Organization itself, and workload administrators out of the fleet account.
+
+**Workloads reach the devices through the service registry, not through AWS.** A workload's software runs on the devices as a registered service. The management station deploys it, using the same path as Base: its own `<Name>-Canary` and `<Name>-Prod` rings, and releases published and deployed by `iotctl` ([RELEASE-MANAGEMENT.md](RELEASE-MANAGEMENT.md#extending-the-registry)). The workload team builds and hands over the release. The IoT administrator registers the service and runs the release through the station. No role in a workload account can deploy to the fleet: the service control policy (Step 2.13) lets only the station's role create deployments, component versions or jobs. Don't create a cross-account deployment role in the fleet account; the policy would deny it anyway. Workload administrators get no assignment on the fleet account.
 
 **How to read the navigation.** Each step starts with the console page to open, then the menu items to click, written like **Settings → Authentication**. In IAM Identity Center, the menu is the left-hand panel. The **region selector** is at the top right of the console. Steps 2.3 to 2.11 only work in the region where you enabled Identity Center (Step 2.3), so check the selector first. AWS renames console items from time to time; if a label differs, pick the nearest match.
 
-Steps in this part: **2.1** management account root user · **2.2** Organization and accounts · **2.3** Identity Center · **2.4** MFA · **2.5** groups · **2.6** users · **2.7** render the policies · **2.8** administrator permission sets · **2.9** people permission sets · **2.10** assignments · **2.11** sign-in check · **2.12** device role and artifact bucket · **2.13** service control policy · **2.14** audit trail and alerts · **2.15** EC2 station role (optional).
+Steps in this part: **2.1** management account root user · **2.2** Organization, units and accounts · **2.3** Identity Center · **2.4** MFA · **2.5** groups · **2.6** users · **2.7** render the policies · **2.8** administrator permission sets · **2.9** people permission sets · **2.10** assignments · **2.11** sign-in check · **2.12** device role and artifact bucket · **2.13** service control policy · **2.14** audit trail and alerts · **2.15** EC2 station role (optional).
 
 ### Step 2.1: Secure the management account's root user
 
@@ -149,9 +156,11 @@ This is the root user of the account that becomes the Organization's management 
 
 The root user can't be restricted or locked out, so after this setup it's for emergencies only, and any use of it sends an alert (Step 2.14).
 
+**Existing Organization:** don't sign in as root. Ask the management account's owner to confirm that its root user has MFA and no access keys, and do the following steps as an existing administrator of the management account.
+
 ### Step 2.2: Create the Organization and fleet account
 
-> **Where:** AWS console · **Account:** management account · **Needs:** Step 2.1 · **Done when:** the Organization lists the management account and the fleet account, each with root MFA
+> **Where:** AWS console · **Account:** management account · **Needs:** Step 2.1 · **Done when:** the Organization lists the management account and the fleet account (in `IOT-OU`), and any workload accounts (in `IOT-WORKLOADS-OU`), each with root MFA
 
 **Create the Organization.** Go to the [AWS Organizations console](https://console.aws.amazon.com/organizations/v2/home) and choose **Create an organization**. Leave **all features** on. The account you are signed in to becomes the **management account**. Optionally rename it `iot-management` under **Account** settings: a name that says its role keeps it apart from the organizational unit and the fleet account. AWS may email a verification link to that account's address: open it.
 
@@ -161,14 +170,25 @@ The root user can't be restricted or locked out, so after this setup it's for em
 
 **Secure the fleet account's root user.** The fleet account is a separate AWS account, and it has its own root user, tied to the email address you gave it. This is not the root user from Step 2.1. Organizations creates it without a password. Go to <https://console.aws.amazon.com>, choose **Root user**, enter the fleet account's email address, and choose **Forgot password?** to set a password. Then repeat Step 2.1 in this account: assign MFA and delete any access keys. Sign out, then sign back in to the management account for the next steps.
 
+**Existing Organization:**
+- Don't create the Organization: it exists. Confirm it has **all features** enabled (Organizations → **Settings**); service control policies need it.
+- Create **two** organizational units under **Root**: `IOT-OU` for the edge infrastructure and `IOT-WORKLOADS-OU` for the edge workloads.
+- Create `iot-fleet` as above and move it into `IOT-OU`. If the Organization is governed by AWS Control Tower, create accounts through **Account Factory** instead, and register both units with Control Tower first.
+- Create each workload account (for example `iot-workload-<name>`) the same way, in `IOT-WORKLOADS-OU`, and secure each account's root user as above. Workload accounts are optional; add them when a workload team needs its own AWS resources.
+- Check that existing policies on **Root** or on the parent of the new units allow `us-east-1` (the fleet's only region) and the Identity Center region; a region-restriction service control policy often doesn't.
+
+**`OrganizationAccountAccessRole`** gives full administrator access to the fleet account to anyone in the management account who may assume it. Using it raises no alert (Step 2.14 watches Identity Center sessions only). In an existing Organization, where many people may administer the management account, delete it from the fleet account once Step 2.11 works: open the fleet account as `AdministratorAccess`, then **IAM → Roles →** `OrganizationAccountAccessRole` **→ Delete**. Check first that no existing automation in the Organization uses it.
+
 ### Step 2.3: Enable IAM Identity Center
 
 > **Where:** AWS console · **Account:** management account · **Needs:** Step 2.2 · **Done when:** the Identity Center dashboard shows an *organization instance*, and you have noted its region
 
-1. **Choose the region first.** Identity Center lives in one region. It can't be moved, only deleted and recreated. Set the **region selector** (top right) to the region you want people to sign in through. It can differ from the region you deploy the fleet into.
+1. **Choose the region first.** Identity Center lives in one region. It can't be moved, only deleted and recreated. Set the **region selector** (top right) to the region you want people to sign in through. It can differ from the fleet's region, which is always `us-east-1`; on a fresh start, `us-east-1` keeps everything in one region.
 2. Go to the [IAM Identity Center console](https://console.aws.amazon.com/singlesignon/home), signed in to the management account, and choose **Enable**.
 3. Choose the **organization instance** ("Enable with AWS Organizations"). Do not choose an account instance: it cannot grant access to AWS accounts, so there would be nothing to sign in to. This is from the AWS documentation, so check it if the console offers other options.
 4. On the **Dashboard**, note the region and the **AWS access portal URL**. Step 3.2 needs both. The IoT administrator needs them too.
+
+**Existing Organization:** Identity Center is usually enabled already, and its region can't be changed. Don't enable it again: open it in its region, check that it is an *organization instance*, and note the region and the access portal URL. Note the **Identity source** (**Settings → Identity source**). If it is an external identity provider (for example Microsoft Entra ID or Okta), users, groups and MFA are managed there (Steps 2.4 to 2.6). If Identity Center is administered from a delegated administrator account, do Steps 2.5 to 2.10 there. The exception is the assignment on the management account (`IoTFleetOrgAdministrator`, Step 2.10): only the management account can make it.
 
 ### Step 2.4: Require MFA at every sign-in
 
@@ -180,9 +200,11 @@ In the IAM Identity Center console, choose **Settings** in the left menu, open t
 
 Then choose **Save changes**.
 
+**Existing Organization:** this setting applies to every Identity Center user in the Organization, not just to the fleet. Agree on it with the Identity Center's owner before you change it. If it is already on, leave it. With an external identity provider, MFA is enforced by that provider: confirm it requires MFA for the members of the groups in Step 2.5.
+
 ### Step 2.5: Create the groups
 
-> **Where:** AWS console · **Account:** management account · **Needs:** Step 2.3 · **Done when:** all five groups exist with exactly these names
+> **Where:** AWS console · **Account:** management account · **Needs:** Step 2.3 · **Done when:** all five groups exist with exactly these names (six with workload accounts)
 
 In the IAM Identity Center console, choose **Groups** in the left menu, then **Create group**. Enter the **Group name** and choose **Create group**. Repeat for each name in the table:
 
@@ -193,6 +215,11 @@ In the IAM Identity Center console, choose **Groups** in the left menu, then **C
 | `IoTFleetIoTAdmins` | the **AWS IoT administrators**: who maintain the devices, their lifecycle and the fixture services | `IoTFleetIoTAdministrator` on the fleet account (Step 2.10) |
 | `IoTFleetOperators` | people who watch the fleet in the console | `IoTFleetReadOnly` on the fleet account |
 | `IoTFleetBreakGlass` | a small group, ideally not the same people as the operators | `IoTFleetBreakGlass` on the fleet account, for emergencies only |
+| `IoTFleetWorkloadAdmins` | the **workload administrators**, only if you created workload accounts in Step 2.2 | `AdministratorAccess` on the workload accounts only. No access to the fleet account or the management account |
+
+`IoTFleetAdmins` are the edge infrastructure administrators and `IoTFleetWorkloadAdmins` the edge workload administrators. Both use the `AdministratorAccess` permission set, but each group is assigned only to its own accounts (Step 2.10), so neither can reach the other's. If different teams own different workloads, make one group per team (for example `IoTFleetWorkloadAdmins-<name>`), each assigned to its own team's accounts only.
+
+**Existing Organization:** with an external identity provider, create these groups there, with exactly these names, and let them sync into Identity Center (SCIM). Then check that they appear under **Groups**. Organization-wide groups that already exist (for example security auditors) stay as they are; the fleet doesn't need its own.
 
 ### Step 2.6: Create users
 
@@ -202,6 +229,8 @@ In the IAM Identity Center console, choose **Groups** in the left menu, then **C
 2. Enter a **Username**, **Email address**, **First name** and **Last name** for yourself, and choose **Next**.
 3. On the groups page, tick the groups for this user (for the account administrator during setup: `IoTFleetAdmins` and `IoTFleetOrgAdmins`; for the IoT administrator: `IoTFleetIoTAdmins`; in a one-person lab, tick all three), choose **Next**, then **Add user**. Repeat for anyone else.
 4. AWS emails each person an invitation. Open yours, accept it, set a password, and register an MFA device when asked.
+
+**Existing Organization:** most people already have a user. Don't create a second one: open **Groups**, open each group from Step 2.5, and choose **Add users to group**. With an external identity provider, add people to the groups there instead.
 
 ### Step 2.7: Render the policies
 
@@ -214,7 +243,7 @@ workstation/2_create_folder-n-environment.sh --account <fleet account id> --regi
 workstation/lib/policy.sh render --org-id <o-xxxxxxxxxx> --management-account <management account id> --idc-region <identity center region>
 ```
 
-The first writes `workstation/env.sh` (the resource names every later script uses; it isn't committed) and renders the fleet-account policies. The second renders again with the Organization-level documents added. Use the region you deploy the fleet into for `--region`. The rendered files, in `workstation/build/policies/`:
+The first writes `workstation/env.sh` (the resource names every later script uses; it isn't committed) and renders the fleet-account policies. The second renders again with the Organization-level documents added. Keep `--region us-east-1`: every IoT resource of the fleet is in `us-east-1`. The rendered files, in `workstation/build/policies/`:
 
 | File | Pasted into | Step |
 |---|---|---|
@@ -239,6 +268,8 @@ In the IAM Identity Center console, choose **Multi-account permissions → Permi
 1. Choose **Create permission set → Predefined permission set → AdministratorAccess**, then **Next**.
 2. Leave the name as `AdministratorAccess`. Set **Session duration** to **4 hours**. Step 5.2 suggests a shorter time for later.
 3. Choose **Next**, then **Create**.
+
+**Existing Organization:** an `AdministratorAccess` set often exists already. If it does, use it as it is: don't create another one or change its settings, because other teams' assignments use the same set. Check only that it grants the `AdministratorAccess` managed policy. It is shared safely: a set grants nothing until it is assigned to an account, and the service control policy and the fleet alerts only match `AdministratorAccess` sessions in the fleet account. One side effect: the management account's alert (Step 2.14) also fires for every `AdministratorAccess` session in the management account. If the existing set is assigned there, expect those alerts too.
 
 **Permission set 2: `IoTFleetOrgAdministrator`.** This one is for the management account only. Keep it separate, so the fleet account's administrators don't also hold Organization-level access: `AdministratorAccess` must not be assigned on the management account.
 1. Choose **Create permission set → Custom permission set**, then **Next**. Don't use *Predefined* again: that flow fixes the name to `AdministratorAccess`.
@@ -280,12 +311,15 @@ In the IAM Identity Center console, choose **Multi-account permissions → AWS a
 | the **fleet account** | `IoTFleetOperators` | `IoTFleetReadOnly` |
 | the **fleet account** | `IoTFleetBreakGlass` | `IoTFleetBreakGlass` |
 | the **management account** | `IoTFleetOrgAdmins` | `IoTFleetOrgAdministrator` |
+| each **workload account** (in `IOT-WORKLOADS-OU`), if any | `IoTFleetWorkloadAdmins` | `AdministratorAccess` |
 
-The **management account** is the account you signed in to as root to create the Organization (Step 2.2). In the tree it sits directly under **Root**, beside any organizational unit, not inside it. The Organizations console marks it **Management account**, and its account ID is the one shown at the top right of the console when you are signed in to it.
+Never assign `IoTFleetWorkloadAdmins` to the fleet account. An assignment covers one account, not an organizational unit, so when you add a workload account later, assign the group to it then.
+
+The **management account** is the account you signed in to as root to create the Organization (Step 2.2), or, in an existing Organization, the account that already held it. In the tree it sits directly under **Root**, beside any organizational unit, not inside it. The Organizations console marks it **Management account**, and its account ID is the one shown at the top right of the console when you are signed in to it.
 
 **If the Groups tab is empty,** Identity Center has no groups in this region yet. Check the region selector matches Step 2.3, and that you created the groups under **IAM Identity Center**, not **IAM**.
 
-Assign to the **group**, not to a user. One group then controls who holds each duty. Keep the two duties in different groups: the account administrators (`IoTFleetAdmins`, `IoTFleetOrgAdmins`) and the IoT administrators (`IoTFleetIoTAdmins`) should be different people where you can manage it.
+Assign to the **group**, not to a user. One group then controls who holds each duty. Keep the two duties in different groups: the account administrators (`IoTFleetAdmins`, `IoTFleetOrgAdmins`) and the IoT administrators (`IoTFleetIoTAdmins`) should be different people where you can manage it. Workload administrators (`IoTFleetWorkloadAdmins`) hold neither duty: they reach the devices only through the service registry ([The fleet lives in its own AWS account](#part-2-aws-console-setup-by-hand)).
 
 ### Step 2.11: Check the sign-in
 
@@ -305,16 +339,21 @@ Open your **AWS access portal URL** in a browser (Identity Center **Dashboard**,
 3. Open the role → **Permissions → Add permissions → Create inline policy**, choose the **JSON** tab, paste `tes.json`, choose **Next**, enter the **Policy name** `IoTFleetTESScoped`, and **Create policy**.
 
 **The artifact bucket.** Component artifacts live here. The station publishes into it; devices only read.
-1. Open the **S3** console → **Create bucket**. Use the **region** you deploy into, the **Bucket name** `iot-fleet-artifacts-<fleet account id>`, **ACLs disabled**, **Block all public access** on, **Bucket Versioning: Enable**, and **Default encryption: SSE-S3** (Bucket Key enabled).
+1. Open the **S3** console → **Create bucket**. Use the **region** `us-east-1`, the **Bucket name** `iot-fleet-artifacts-<fleet account id>`, **ACLs disabled**, **Block all public access** on, **Bucket Versioning: Enable**, and **Default encryption: SSE-S3** (Bucket Key enabled).
 2. Open the bucket → **Permissions → Bucket policy → Edit**, paste `art-bucket.json`, and **Save**. It refuses non-HTTPS requests and denies writes from the device role.
 
 ### Step 2.13: Attach the service control policy
 
-> **Where:** AWS console · **Account:** management account, as `IoTFleetOrgAdministrator` · **Needs:** Step 2.7 · **Done when:** `IoTFleetGuardrails` shows the fleet account as its only target
+> **Where:** AWS console · **Account:** management account, as `IoTFleetOrgAdministrator` · **Needs:** Steps 2.7 and 2.10 · **Done when:** `IoTFleetGuardrails` shows `IOT-OU` as its only target
 
 1. Open the **Organizations** console → **Policies → Service control policies**. If service control policies are disabled, choose **Enable service control policies**.
 2. Choose **Create policy**. Name it `IoTFleetGuardrails`, paste `fleet-scp.json` into the policy editor (replace the example), and choose **Create policy**.
-3. Open the policy → **Targets → Attach**, tick the **fleet account** only, and **Attach policy**.
+3. Open the policy → **Targets → Attach**, tick the organizational unit `IOT-OU` only, and **Attach policy**. Attaching it to the unit also covers any account you add to the unit later. The policy names only the fleet account's role and resources, so in any other account in `IOT-OU` it just denies starting deployments, jobs and tunnels and issuing certificates, which no other account should do. Never attach it to `IOT-WORKLOADS-OU` or to **Root**.
+
+**Existing Organization:** service control policies are probably enabled already, and other policies may apply through **Root** or a parent unit. Check that:
+- `FullAWSAccess` (or the Organization's replacement allow policy) is still attached to `IOT-OU`: a service control policy only takes permissions away, so without an allow policy nothing works.
+- No inherited policy denies `us-east-1`, AWS IoT, Greengrass, IAM Roles Anywhere or CloudWatch Logs in the fleet account.
+- `IOT-OU` has room for one more policy: a target takes at most five directly attached policies.
 
 What it does:
 - **Only `IoTFleetStationRole`** may create deployments or component versions, issue certificates from a CSR, attach IoT policies or thing principals, add things to rings, create jobs, or open tunnels. Nobody else can, including account administrators and the IoT administrator. That is the point: the only way to deploy to, enroll or tunnel into the devices is `iotctl` on the management station. The other ways to get a working device certificate (creating keys and certificates, registering certificates, provisioning templates, registration tasks) are denied the same way.
@@ -328,15 +367,18 @@ Stop actions (deactivating certificates, cancelling deployments, closing tunnels
 > **Where:** AWS console · **Account:** management account as `IoTFleetOrgAdministrator`, then fleet account as `AdministratorAccess` · **Needs:** Steps 2.7 and 2.10 · **Done when:** you confirmed every subscription email, and `workstation/4_verify_console-setup.sh` (Step 3.3) reports the trail and the alerts
 
 **The organization trail** (management account). It records every account in the Organization, including the fleet account, and member accounts can't stop it.
-1. **S3** → **Create bucket** named `iot-fleet-org-cloudtrail-<management account id>`, the fleet region, **Block all public access** on, **Default encryption: SSE-S3**. Then **Permissions → Bucket policy → Edit**, paste `org-trail-bucket.json`, **Save**.
-2. **CloudTrail** → **Trails → Create trail**. Name it `iot-fleet-org-trail`, tick **Enable for all accounts in my organization**, choose the existing bucket above, tick **Log file validation**, and keep management events on. Choose **Create trail**. (CloudTrail asks to enable trusted access in Organizations: accept.)
+1. **S3** → **Create bucket** named `iot-fleet-org-cloudtrail-<management account id>`, region `us-east-1`, **Block all public access** on, **Default encryption: SSE-S3**. Then **Permissions → Bucket policy → Edit**, paste `org-trail-bucket.json`, **Save**.
+2. Set the **region selector** to **`us-east-1`**. A trail's home region is the region it is created in, and `org-trail-bucket.json` only accepts log files from `iot-fleet-org-trail` in `us-east-1`. A trail created in another region can't write to the bucket.
+3. **CloudTrail** → **Trails → Create trail**. Name it `iot-fleet-org-trail`, tick **Enable for all accounts in my organization**, choose the existing bucket above, tick **Log file validation**, and keep management events on. Choose **Create trail**. (CloudTrail asks to enable trusted access in Organizations: accept.)
+
+**Existing Organization:** create `iot-fleet-org-trail` even if the Organization already has a trail (for example the one Control Tower makes). It gives the fleet its own record, in a bucket the fleet's account administrators control. Expect a charge: AWS bills every copy of management events after the first, and this trail records every account in the Organization. If CloudTrail is administered from a delegated administrator account, create the trail there, and have that account's administrator apply `org-trail-bucket.json`.
 
 **The alerts.** An SNS topic `iot-fleet-access-alerts` with an email subscription, and EventBridge rules that publish to it. AWS records these events in different regions, so repeat in each region below. Do it once in the **management account** and once in the **fleet account**:
 
 | Account | Regions | Topic policy files | Rule patterns |
 |---|---|---|---|
-| management (as `IoTFleetOrgAdministrator`) | `us-east-1`, the Identity Center region, the fleet region (once each) | `alert-topic-org-<region>.json` | `alerts/org/identity-center.json`, `organization.json`, `elevated-session.json`, `root.json` |
-| fleet (as `AdministratorAccess`) | `us-east-1`, the fleet region (once each) | `alert-topic-fleet-<region>.json` | `alerts/fleet/elevated-session.json`, `root.json` |
+| management (as `IoTFleetOrgAdministrator`) | `us-east-1`, and the Identity Center region if it differs | `alert-topic-org-<region>.json` | `alerts/org/identity-center.json`, `organization.json`, `elevated-session.json`, `root.json` |
+| fleet (as `AdministratorAccess`) | `us-east-1` | `alert-topic-fleet-<region>.json` | `alerts/fleet/elevated-session.json`, `root.json` |
 
 In each region:
 1. **SNS** → **Topics → Create topic**: type **Standard**, name `iot-fleet-access-alerts`. Open **Edit → Access policy**, replace the policy with the region's `alert-topic-…json`, and **Save changes**.
@@ -352,9 +394,11 @@ What each rule watches:
 | `iot-fleet-access-elevated-session` | both | anyone starting an `AdministratorAccess`, `IoTFleetBreakGlass` or `IoTFleetOrgAdministrator` session in that account |
 | `iot-fleet-access-root` | both | any root user API call or console sign-in in that account |
 
+**Existing Organization:** the two management-account rules watch the whole Organization, not just the fleet. `iot-fleet-access-identity-center` fires on every assignment, permission set and group-membership change. `iot-fleet-access-organization` fires on every service control policy change and every account move. In a busy Organization, send the management-account topics to an address that expects that volume. Keep the fleet account's topics on the fleet's own alert address.
+
 ### Step 2.15: Create the station's role (EC2 station only)
 
-> **Where:** AWS console · **Account:** fleet account, as `AdministratorAccess` · **Needs:** Step 2.7 · **Done when:** the role exists and its instance profile is attached to the station's instance. **Roles Anywhere station (the default): skip this; Step 4.5 does it with the station's CA**
+> **Where:** AWS console · **Account:** fleet account, as `AdministratorAccess` · **Needs:** Steps 2.7 and 2.10 · **Done when:** the role exists and its instance profile is attached to the station's instance. **Roles Anywhere station (the default): skip this; Step 4.5 does it with the station's CA**
 
 1. **IAM** → **Roles → Create role**, **Trusted entity type: AWS service**, **Use case: EC2**. Add no permissions. Name it `IoTFleetStationRole`. The console creates an instance profile of the same name.
 2. Open the role → **Trust relationships → Edit trust policy**, paste `station-trust-ec2.json`, **Update policy**.
@@ -414,7 +458,7 @@ Steps in this part, and the script each one runs:
 | SSO region | the region where IAM Identity Center is enabled | top right of the IAM Identity Center console, and under **Settings** |
 | SSO registration scopes | press Enter to accept the default | none needed |
 | *(browser opens)* | sign in as your user and approve the request. Then choose the **fleet account** and `IoTFleetIoTAdministrator` | your invitation email set the password and MFA |
-| CLI default client Region | the region to deploy the fleet into, for example `us-east-1`. This is separate from the SSO region. Enter a region, don't leave it blank. Keep it the same as `AWS_REGION` in `workstation/env.sh` | you choose it |
+| CLI default client Region | `us-east-1`, the fleet's region. This is separate from the SSO region. Enter a region, don't leave it blank. Keep it the same as `AWS_REGION` in `workstation/env.sh` | you choose it |
 | CLI default output format | `json` | you choose it |
 
 The session lasts as long as the permission set's session duration (4 hours). When a later command fails with `Token has expired`, run `aws sso login --profile fleet`.
@@ -433,7 +477,7 @@ The CLI prints a URL and a short code. Open the URL in a browser on any machine,
 > **Where:** workstation · **Account:** fleet · **Needs:** Steps 2.12, 2.14 and 3.2 · **Done when:** the script ends with `the console setup matches this checkout`
 
 - **Run:** `workstation/4_verify_console-setup.sh`
-- **Does:** compares the fleet account with the policies the checkout renders. It checks the Token Exchange role (trust policy, inline policy, and that it has no other policies), the artifact bucket (public access block, encryption, versioning, bucket policy), the alert rules and topics in `us-east-1` and the fleet region (pattern, enabled, a confirmed email subscription), and that an organization trail is logging. It prints `ok` or `FAIL` per check and changes nothing: every call is a read.
+- **Does:** compares the fleet account with the policies the checkout renders. It checks the Token Exchange role (trust policy, inline policy, and that it has no other policies), the artifact bucket (public access block, encryption, versioning, bucket policy), the alert rules and topics in `us-east-1` (pattern, enabled, a confirmed email subscription), and that an organization trail is logging. It prints `ok` or `FAIL` per check and changes nothing: every call is a read.
 - **If it reports FAIL:** send the output to the account administrator, who fixes the console and pastes the named file again. Re-run until it passes. It also stops if the profile is signed in to a different account than `ACCOUNT_ID`.
 - **Not checked here:** the service control policy, the permission sets, the management account's trail and alerts. They are in the management account, which the IoT administrator can't read. The account administrator checks them in the console.
 - **Later:** after the management station is installed, run it with `--station` to check the station's role and Roles Anywhere trust anchor and profile (Step 4.5).
