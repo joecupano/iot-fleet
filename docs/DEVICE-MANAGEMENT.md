@@ -1,6 +1,6 @@
 # Device management
 
-This document covers looking after the fleet once it is running: the edge devices, Raspberry devices and NUCs alike (shell access, host updates, device actions, certificates, retirement), and the management station itself (administrators, audit, updates, keys, certificates and recovery). Platform releases to the devices are in [RELEASE-MANAGEMENT.md](RELEASE-MANAGEMENT.md).
+This document covers looking after the fleet once it is running: the edge devices, Raspberry devices and NUCs alike (shell access, host updates, device actions, certificates, retirement), and the management station itself (your access, audit, updates, keys, certificates and recovery). Platform releases to the devices are in [RELEASE-MANAGEMENT.md](RELEASE-MANAGEMENT.md).
 
 Every command runs as `iotctl …` from your own account on the management station. You must be in the `iot-management` group. Each command is written to the audit log with your account name.
 
@@ -176,7 +176,7 @@ Rotation runs over AWS IoT Jobs: the device returns a CSR (the key never leaves 
 
 #### Certificate compromise
 
-1. Run `iotctl rotate revoke <thing> <cert-id>`. This is immediate and irreversible, and the device also loses its tunnel path. If the management station is down, revoke the certificate in the AWS console instead, with your own session ([break-glass in the lab](SECURITY-MODEL.md#what-the-simple-lab-leaves-out)).
+1. Run `iotctl rotate revoke <thing> <cert-id>`. This is immediate and irreversible, and the device also loses its tunnel path. If the management station is down, revoke the certificate in the AWS console instead, with your own session ([break-glass in the lab](SECURITY-MODEL.md#what-the-lab-leaves-out)).
 2. Either retire the device (`iotctl retire <thing> --apply --confirm <thing> --skip-drain`), or reflash it and enroll it again with a new token.
 3. Review CloudTrail and the S3 access history for `<prefix>/thing=<thing>/` under each service's data prefix.
 
@@ -214,7 +214,7 @@ sudo gpasswd -d <user> iot-management          # remove: takes effect immediatel
 
 Removing someone is one step. Nothing on the devices changes, because people never hold device keys, and `iotctl` uses the station's own AWS role, not theirs. A replacement workstation: [ADD-WORKSTATION.md](ADD-WORKSTATION.md).
 
-**AWS console access** is separate: your IAM user, with `AdministratorAccess` on the lab account (Step 2.1). Nothing in AWS stops that session from deploying or issuing certificates directly, so keep lifecycle work in `iotctl` ([what the lab leaves out](SECURITY-MODEL.md#what-the-simple-lab-leaves-out)).
+**AWS console access** is separate: your IAM user, with `AdministratorAccess` on the lab account (Step 2.1). Nothing in AWS stops that session from deploying or issuing certificates directly, so keep lifecycle work in `iotctl` ([what the lab leaves out](SECURITY-MODEL.md#what-the-lab-leaves-out)).
 
 ### Audit
 

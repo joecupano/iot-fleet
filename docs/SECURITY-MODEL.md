@@ -94,18 +94,18 @@ The station CA and the Roles Anywhere CA are two separate CAs, both on the manag
 - **Components bring their own programs.** A service's binaries and libraries ship inside its component, built from pinned, signature-checked Ubuntu packages and checked file by file on the device before use. The baseline installs no service software, so adding a service never changes the host.
 - **Hardware access is by group, not root:** `plugdev` (USB), `dialout` (USB serial), `bluetooth` (BlueZ over D-Bus), and one sudo rule for a read-only WiFi scan. WiFi is never associated and Bluetooth networking (`bnep`) is blocked, so neither radio can become a network path.
 
-## What the simple lab leaves out
+## What the lab leaves out
 
-This branch keeps every protection on the devices and the management station: device keys made on the device, two-factor enrollment, the station as the devices' only peer, the device firewall, the bounded SSH window, pinned releases and staged rings. What it drops is the AWS account structure that protects a fleet run by several people. Compared with the multi-account design on the `main` branch:
+The lab keeps every protection on the devices and the management station: device keys made on the device, two-factor enrollment, the station as the devices' only peer, the device firewall, the bounded SSH window, pinned releases and staged rings. What it leaves out is the AWS account structure that protects a fleet run by several people. A production fleet would add:
 
-| Left out | What it did there | In the lab |
+| Left out | What it does in a production fleet | In the lab |
 |---|---|---|
-| a separate fleet member account in an AWS Organization | let a service control policy guard the fleet, and kept fleet administrators out of the Organization | one standalone account |
-| the service control policy `IoTFleetGuardrails` | denied deploying, issuing device certificates, creating jobs and opening tunnels to everyone but `IoTFleetStationRole`, administrators included | your `AdministratorAccess` session *could* deploy to or enroll devices directly. Don't: go through `iotctl`, so the lifecycle you test is the real one |
+| a separate fleet member account in an AWS Organization | lets a service control policy guard the fleet, and keeps fleet administrators out of the Organization | one standalone account |
+| the service control policy `IoTFleetGuardrails` | denies deploying, issuing device certificates, creating jobs and opening tunnels to everyone but `IoTFleetStationRole`, administrators included | your `AdministratorAccess` session *could* deploy to or enroll devices directly. Don't: go through `iotctl`, so the lifecycle you test is the real one |
 | IAM Identity Center, groups and permission sets (operators, break-glass, IoT administrator) | separate duties for separate people | one IAM user with `AdministratorAccess` |
-| the organization trail and access alerts | an alert for every administrator or root session, Organization or Identity Center change | CloudTrail's default 90-day event history in the account. Nothing alerts |
-| a read-only verifier of console work | let the IoT administrator check what the account administrator built | not needed: the scripts apply the rendered policies themselves |
+| the organization trail and access alerts | alert on every administrator or root session, and every Organization or Identity Center change | CloudTrail's default 90-day event history in the account. Nothing alerts |
+| a qualified cryptographic baseline (for example FIPS 140-3 validated modules) | evidence that each release uses approved cryptography | the stock Ubuntu 24.04 and AWS SDK crypto |
 
 **Break-glass in the lab** is your own session. If the management station is down and something must stop: set a device certificate INACTIVE or REVOKED (**IoT Core → Security → Certificates**), cancel a deployment (**IoT Greengrass → Deployments**), close a tunnel, or cut off the station by disabling the Roles Anywhere trust anchor `iot-fleet-station` (or detaching its EC2 instance profile).
 
-Don't use the lab account for a production fleet. Moving to production means the `main` branch's setup, with its own account, people and guardrails.
+Don't use the lab account for a production fleet. Production needs its own account structure, people and guardrails, built on the same device and station design.

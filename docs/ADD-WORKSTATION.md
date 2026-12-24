@@ -25,7 +25,7 @@ You need the management station's address, the lab account ID, and the region (`
 
 ### 1. Build the workstation
 
-Follow [Part 1](FIRST-TIME-SETUP.md#part-1-the-administrator-workstation): Step 1.1 for the base tools and the VM size (60 GB disk), Step 1.2 to clone `https://github.com/joecupano/iot-fleet`, switch to the `simple` branch (`git checkout simple`) and run the tests, and Step 1.3 for the image-building tools.
+Follow [Part 1](FIRST-TIME-SETUP.md#part-1-the-administrator-workstation): Step 1.1 for the base tools and the VM size (60 GB disk), Step 1.2 to clone this repository and run the tests, and Step 1.3 for the image-building tools.
 
 ### 2. Write `env.sh` and sign in
 

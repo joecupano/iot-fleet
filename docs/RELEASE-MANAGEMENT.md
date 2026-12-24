@@ -2,7 +2,7 @@
 
 This document covers the platform software on the edge devices and how it reaches the fleet through AWS IoT Greengrass: the Base components, how a release is prepared and verified, and how it is staged through the rings. Operating-system packages, the host baseline and Greengrass nucleus lite also reach devices as Base releases carrying the HostUpdate component ([DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md#host-updates)).
 
-This branch ships no application. The registry holds only Base, and every device runs only Base.
+The lab ships no workload: the registry holds only Base, and every device runs only Base. To test a workload's lifecycle, register it as a service ([Extending the registry](#extending-the-registry)); it gets its own canary and production rings and releases, staged the same way.
 
 Every command runs as `iotctl …` from your own account on the management station, and each one is audited.
 
@@ -111,7 +111,7 @@ These settings live in `deployment.template.json`:
 
 ## Extending the registry
 
-The registry is generic: another folder under `mgt-station/services/<name>/` with a `service.conf`, a `deployment.template.json` and its own `components` folder adds a pair of rings (`<Name>-Canary`, `<Name>-Prod`) that `tests/test_services.sh` exercises with a fixture. This branch does not ship one. Once one is registered, every device runs exactly one service: `iotctl enroll approve --service <Name>-Canary` chooses it, and `iotctl rings add` changes it, with confirmation. Rules the registry enforces: non-overlapping component prefixes, no component claimed twice, a template that matches the release, and no root components outside Base.
+The registry is generic: another folder under `mgt-station/services/<name>/` with a `service.conf`, a `deployment.template.json` and its own `components` folder adds a pair of rings (`<Name>-Canary`, `<Name>-Prod`) that `tests/test_services.sh` exercises with a fixture. The lab ships none. Once one is registered, every device runs exactly one service: `iotctl enroll approve --service <Name>-Canary` chooses it, and `iotctl rings add` changes it, with confirmation. Rules the registry enforces: non-overlapping component prefixes, no component claimed twice, a template that matches the release, and no root components outside Base.
 
 `workstation/components/build-artifact.sh` builds self-contained per-architecture component artifacts from pinned Ubuntu packages, for components that need programs beyond the host baseline.
 

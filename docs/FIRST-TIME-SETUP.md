@@ -4,7 +4,7 @@ This document takes you from nothing to a working management station, connected 
 
 ## How to follow this guide
 
-This is the **simple lab**: one AWS account, run by one person, for testing the lifecycle of the devices and their workloads (enrollment, rings, releases, host updates, device actions, certificate rotation, shell access, retirement). You are the administrator. You hold `AdministratorAccess` on the lab account, and scripts create every AWS resource. There is no AWS Organization, no IAM Identity Center, no service control policy and no alerting. [SECURITY-MODEL.md](SECURITY-MODEL.md#what-the-simple-lab-leaves-out) lists what that gives up compared with the multi-account design on the `main` branch.
+This is the **lab**: one AWS account, run by one person, for testing the lifecycle of the devices and their workloads (enrollment, rings, releases, host updates, device actions, certificate rotation, shell access, retirement). You are the administrator. You hold `AdministratorAccess` on the lab account, and scripts create every AWS resource. There is no AWS Organization, no IAM Identity Center, no service control policy and no alerting. [SECURITY-MODEL.md](SECURITY-MODEL.md#what-the-lab-leaves-out) lists what a production fleet would add.
 
 Every action is a numbered **Step P.N**: Part *P*, step *N* within it. Everything else in this repository (the other documents, script messages and tests) refers to steps by the same numbers.
 
@@ -86,7 +86,7 @@ The AWS CLI is installed by a script in Step 2.2. Do not use the Ubuntu `awscli`
 Clone the repository on the workstation. This clone is **the workstation's clone**; the management station gets its own in Step 3.2. Everything you run on the workstation is in `workstation/`; the management station never runs or installs those files.
 
 ```bash
-git clone https://github.com/joecupano/iot-fleet iot-fleet && cd iot-fleet
+git clone -b simple https://github.com/joecupano/iot-fleet iot-fleet && cd iot-fleet
 tests/run.sh                     # all local checks; no AWS, network or device needed
 ```
 
@@ -238,7 +238,7 @@ You set up the management station from the workstation over SSH.
 
 > **Where:** management station · **Needs:** Step 3.1 · **Done when:** `cd iot-fleet` works on the management station
 
-**Get this repository** onto the management station (`git clone https://github.com/joecupano/iot-fleet iot-fleet`, then `cd iot-fleet`). Every later command on the management station runs from this clone. Install nothing else by hand: `install.sh` (Step 3.4) installs AWS CLI v2 and the other tools. Don't run the scripts in `workstation/` here.
+**Get this repository** onto the management station (`git clone -b simple https://github.com/joecupano/iot-fleet iot-fleet`, then `cd iot-fleet`). Every later command on the management station runs from this clone. Install nothing else by hand: `install.sh` (Step 3.4) installs AWS CLI v2 and the other tools. Don't run the scripts in `workstation/` here.
 
 ### Step 3.3: Create `station.env`
 
@@ -251,7 +251,7 @@ Keep this file in the clone: it is the master copy. `install.sh` copies it to `/
 | Setting | Value | Where to get it |
 |---|---|---|
 | `AWS_REGION`, `ACCOUNT_ID`, `ART_BUCKET`, `TES_ROLE`, `TES_ALIAS`, `DEVICE_POLICY` | the same values as in `workstation/env.sh` | `workstation/env.sh` on the workstation (written by Step 2.3). Copy those lines; do not copy `workstation/env.sh` itself, which also names your `fleet` profile |
-| `STATION_HOST` | the management station's own name (or IP), used in its certificates and by administrators. Devices do not use it | your network |
+| `STATION_HOST` | the management station's own name (or IP), used in its certificates and by you. Devices do not use it | your network |
 | `STATION_EDGE_IP` | the management station's own address on the edge device network. Devices reach the station only by this IP (it is built into the image); DNS, NTP, enrollment and the TLS pass-through listen here | your network (`ip addr` on the management station) |
 | `DEVICE_EXTRA_BUCKETS` (optional) | AWS-owned S3 buckets Greengrass downloads AWS-provided component artifacts from, comma-separated. Leave unset at first; the lab shows the names ([TESTING.md](TESTING.md)) | the SNI log after the first Base deployment |
 | `EDGE_NETWORKS` | the networks the edge devices connect from, as comma-separated CIDRs, never `0.0.0.0/0` | your network |
@@ -314,7 +314,7 @@ iotctl endpoints                               # looks up and records the IoT en
 
 `iotctl endpoints` is the first command that uses AWS from the management station, so it also proves the credentials work: the instance profile for `ec2`, or Roles Anywhere after Step 3.5.
 
-`iotctl` always runs as the `iot-fleet` service account and records your account name in its audit log (`iotctl audit`). The lab has one administrator, you; [DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md#administrators) shows how the same group would take more.
+`iotctl` always runs as the `iot-fleet` service account and records your account name in its audit log (`iotctl audit`).
 
 ---
 

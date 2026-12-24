@@ -1,12 +1,12 @@
-# IoT Fleet: simple lab
+# IoT Fleet Lab
 
-A fleet of edge devices managed with **AWS IoT Greengrass nucleus lite**.
+A lab for testing the **lifecycle management of edge devices and their workloads** with **AWS IoT Greengrass nucleus lite**: enrollment, identity and certificates, release rings, host updates, remote actions, shell access and retirement.
 
-**This is the `simple` branch:** a lab for testing the lifecycle management of the devices and their workloads, run by **one person in one AWS account**. Scripts create every AWS resource, and a teardown script resets the lab. The devices, the management station and `iotctl` work exactly as on `main`. Only the multi-person, multi-account AWS setup is gone (AWS Organization, IAM Identity Center, service control policy, alerts); [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md#what-the-simple-lab-leaves-out) lists what that gives up.
+**Scope: one person, one AWS account.** Scripts create every AWS resource, and a teardown script resets the lab, either just the devices between test runs or everything. It isn't a production setup: there is no AWS Organization, no separation of duties between people, no service control policy and no alerting. [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md#what-the-lab-leaves-out) lists what that leaves out. The devices and the management station are protected the way a real fleet's would be, so the lifecycle you test is the real one.
 
-- **Application-neutral:** this branch covers only the secure onboarding and lifecycle management of the edge devices: enrollment, identity and certificates, release rings, host updates, remote actions, shell access and retirement. It carries no application, and devices have no data path to S3.
+- **Application-neutral:** the lab ships no workload. Devices run the Base platform components, and a workload to test arrives as a registered service with its own rings ([RELEASE-MANAGEMENT.md](docs/RELEASE-MANAGEMENT.md#extending-the-registry)). Devices have no data path to S3.
 - **Two device types, one OS:** Raspberry Pi 4/5 (arm64) and Intel N100 NUC (x86_64), both on Ubuntu 24.04 LTS Server. Every device has wired Ethernet (its only network), USB, Bluetooth LE and WiFi (scanning only, never connected).
-- **Generic devices:** devices carry no application software in their image. Whatever a fleet later runs arrives through Greengrass after enrollment.
+- **Generic devices:** devices carry no application software in their image. Whatever they later run arrives through Greengrass after enrollment.
 
 A single **management station** is the control point and the devices' only trusted peer. You log in to your own account on the management station and run `iotctl`, which acts with the station's least-privilege AWS role. You never hold device keys. On the workstation you sign in to the lab's AWS account as an IAM user with `aws login` (short-lived credentials, no access keys), and only for setup and teardown.
 
@@ -59,7 +59,7 @@ flowchart LR
 - **The management station is the device's only network peer.** The device firewall drops all inbound traffic and allows outbound traffic only to the management station, on every interface. The device names the station by IP. The management station serves the device's DNS, NTP and enrollment, and passes TLS through only to the allow-listed AWS endpoints Greengrass needs, with S3 limited to the fleet's artifact bucket (plus the AWS-owned Greengrass artifact buckets).
   - AWS traffic stays end-to-end TLS between device and AWS, so the management station can route it but cannot read or forge it.
 - **One account on the device:** `iot-admin`. It is key-only, and its only key is the management station's, accepted only from localhost (that is, through a secure tunnel).
-- **One service account on the management station:** `iot-fleet`. It holds every secret and the AWS role. People use it only through `iotctl`; `sudo` restricts that to the `iot-management` group, and every command is audited with the person's account name.
+- **One service account on the management station:** `iot-fleet`. It holds every secret and the AWS role. You use it only through `iotctl`; `sudo` restricts that to the `iot-management` group, and every command is audited with your account name.
 - **Rings:** every device is in exactly one **Base** ring (`Base-Canary` or `Base-Prod`). Base carries the platform components, SecureTunneling, SystemLogForwarder and HostUpdate, to every device. Rings can mix device types.
 - **Pinned, staged releases:** a Base release pins every component version and setting. Greengrass nucleus lite is installed from its pinned `.deb` in the image; later versions, and every package change, are carried by HostUpdate.
   - Each release is deployed unchanged to `Base-Canary` and verified on a canary device of every architecture.
@@ -69,9 +69,9 @@ flowchart LR
 
 | Machine | What it is | Who uses it |
 |---|---|---|
-| **Administrator workstation** | your own Ubuntu laptop, desktop or VM | whoever sets up AWS and the management station, builds the Ubuntu 24.04 images (one per device type), package change sets, component artifacts and enrollment tokens |
-| **Management station** | a dedicated Ubuntu 24.04 server or VM (on-premises or EC2) | administrators, through `iotctl`; it is the fleet's only control point |
-| **Edge devices** | Raspberry Pi 4/5 and Intel N100 NUCs in the field, updated only through AWS IoT Greengrass and AWS IoT Jobs | nobody logs in directly |
+| **Administrator workstation** | your own Ubuntu laptop, desktop or VM | you: AWS setup and teardown, the management station's install, the Ubuntu 24.04 images (one per device type), package change sets, component artifacts and enrollment tokens |
+| **Management station** | a dedicated Ubuntu 24.04 server or VM (on-premises or EC2) | you, through `iotctl`; it is the fleet's only control point |
+| **Edge devices** | Raspberry Pi 4/5 and Intel N100 NUCs on the lab's device network, updated only through AWS IoT Greengrass and AWS IoT Jobs | nobody logs in directly |
 
 ## Documentation
 
@@ -81,10 +81,9 @@ flowchart LR
 | Understand the security model: keys, certificates, AWS roles and who trusts whom | [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md) |
 | See exactly how the project uses PKI: CAs, certificate profiles, trust anchors, enrollment binding, renewal and revocation (for readers who know PKI) | [docs/CREDENTIAL.md](docs/CREDENTIAL.md) |
 | Build the Pi and NUC images and add a new device to the fleet | [docs/DEVICE-SETUP.md](docs/DEVICE-SETUP.md) |
-| Look after running devices and the management station: shell access, host updates, device actions, certificates, retirement, administrators, updates, backup | [docs/DEVICE-MANAGEMENT.md](docs/DEVICE-MANAGEMENT.md) |
+| Look after running devices and the management station: shell access, host updates, device actions, certificates, retirement, audit, updates, backup | [docs/DEVICE-MANAGEMENT.md](docs/DEVICE-MANAGEMENT.md) |
 | Release the platform components with Greengrass, stage them through the rings, roll back | [docs/RELEASE-MANAGEMENT.md](docs/RELEASE-MANAGEMENT.md) |
 | Change the code and test it | [docs/TESTING.md](docs/TESTING.md) |
-| Plan the FIPS 140-3 work: which cryptographic modules, modes and evidence a qualified release needs on the devices, the management station and the AWS connections | [docs/FIPS-140-3.md](docs/FIPS-140-3.md) |
 | Replace the workstation of an existing lab | [docs/ADD-WORKSTATION.md](docs/ADD-WORKSTATION.md) |
 | Reset the devices between test runs, or wipe the whole lab (AWS, workstation, management station, devices) to start again | [docs/LAB-SETUP.md](docs/LAB-SETUP.md) |
 | Look up the AWS documentation behind each service the project uses | [docs/AWS-REFERENCES.md](docs/AWS-REFERENCES.md) |
@@ -119,7 +118,7 @@ iot-fleet/
 │   ├── ops/                         #   what iotctl runs: release, enroll, rings, device, rotate, retire, tunnel, status, policy ...
 │   ├── lib/                         #   common.sh, stationfleet.py (manifests, deployments, recipes), enrollsvc.py
 │   │                                #   (tokens, queue, MQTT listener), stationlib.py (station config), iot.sh, jobs.sh, tunnel.sh
-│   ├── services/                    #   the registry: one folder per component set (this branch ships only base)
+│   ├── services/                    #   the registry: one folder per component set (the lab ships only base)
 │   │   └── base/                    #     platform components (SecureTunneling, SystemLogForwarder, HostUpdate) for every device
 │   │       └── components/com.ne2z.platform.HostUpdate/   # host updates: change sets, states/, apply script, nucleus zips (host-prep.sh is placed here by mgt-station/install.sh)
 │   └── bin/                         #   prebuilt localproxy and aws_signing_helper (Ubuntu 24.04 x86-64)
