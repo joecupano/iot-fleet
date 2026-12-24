@@ -1,6 +1,8 @@
 #!/bin/bash
 #
-# 1. Install (or update) AWS CLI v2 on the administrator's workstation.
+# Step 2.2: Install (or update) AWS CLI v2 on the administrator's workstation.
+# workstation/3_configure_credentials.sh needs 2.32.0 or later for `aws login`;
+# re-run this to update an older CLI.
 #
 # Needs curl and unzip; installs unzip with apt on Debian/Ubuntu if it is missing.
 #

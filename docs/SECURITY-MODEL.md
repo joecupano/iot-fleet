@@ -18,11 +18,9 @@ You don't need to know PKI (public-key infrastructure) or AWS well to run this p
 
 - **IAM role:** a named set of permissions with no password and no long-term key. A trusted person or machine *assumes* the role and receives temporary credentials that expire after minutes or hours. This project never uses *access keys*, the long-lived alternative that can leak and keep working.
 - **Policy:** a JSON document listing what is allowed, on which resources. In this project, IAM policies attach to roles, IoT policies attach to device certificates, and bucket policies attach to S3 buckets. Everything not allowed is denied.
-- **IAM Identity Center:** AWS's sign-in service for people, also called SSO. It gives people short-lived credentials (Part 2 and Step 3.2). A *permission set* is a named set of permissions; *assigning* it to a group on an account lets that group's members sign in to that account with it.
-- **AWS Organization, member account:** a group of AWS accounts under one *management account*. Each member account is fully separate: its own resources, its own permissions.
-- **Service control policy (SCP):** a policy the management account attaches to a member account. It sets the most anything in that account can do, even an administrator. It doesn't apply to the management account itself.
-- **IoT thing, thing group:** AWS IoT's record for one device, and a named group of them. The fleet uses groups as deployment rings: a canary and a production ring for each service (Step 3.6).
-- **Role alias:** a name that lets a device exchange its certificate for temporary credentials for an IAM role (Step 3.4).
+- **IAM user and `aws login`:** the lab's one person signs in to the console as an IAM user with MFA. `aws login` turns that console sign-in into short-lived CLI credentials, refreshed for up to 12 hours, with no access keys (Steps 2.1 and 2.4).
+- **IoT thing, thing group:** AWS IoT's record for one device, and a named group of them. The fleet uses groups as deployment rings: a canary and a production ring for each service (Step 2.8).
+- **Role alias:** a name that lets a device exchange its certificate for temporary credentials for an IAM role (Step 2.6).
 
 ## Who proves what, and how
 
@@ -30,16 +28,13 @@ Every connection in the fleet starts with one side proving its identity to the o
 
 | Who | Proves itself to | With | Gets permission from | Created in |
 |---|---|---|---|---|
-| The **AWS account administrator** | AWS console (fleet account) | Identity Center sign-in with MFA; 4-hour sessions | the `AdministratorAccess` permission set, through the `IoTFleetAdmins` group: a standing assignment, with an alert for every session (Part 5). Owns IAM, buckets, alerts and policies | Part 2 |
-| The **AWS IoT administrator** | AWS CLI on the workstation (fleet account) | Identity Center sign-in with MFA; 4-hour sessions; no access keys | the `IoTFleetIoTAdministrator` permission set, through the `IoTFleetIoTAdmins` group: IoT and Greengrass setup and reads, no IAM, Organization or Identity Center, and nothing that starts things on devices | Step 2.9 |
-| The account administrator, for Organization-level changes | AWS (management account) | Identity Center sign-in with MFA | the `IoTFleetOrgAdministrator` permission set, through the `IoTFleetOrgAdmins` group | Part 2 |
-| Operators and break-glass users | AWS console (fleet account) | Identity Center sign-in with MFA | `IoTFleetReadOnly` (8-hour sessions) or `IoTFleetBreakGlass` (1-hour sessions), through their groups | Step 2.9 |
-| Management station (Roles Anywhere, default) | AWS | its own certificate, signed by its own Roles Anywhere CA; AWS trusts that CA as a trust anchor | `IoTFleetStationRole` | the CA in Step 4.4; the trust anchor, role and profile in Step 4.5, in the console |
-| Management station (EC2, option) | AWS | the EC2 instance profile: AWS hands the instance temporary credentials through its metadata service (IMDSv2) | `IoTFleetStationRole` | Step 2.15, in the console |
-| Management station | Devices, during enrollment | its MQTT server certificate, signed by the *station CA*. Devices trust that CA because it is built into the image | — | Step 4.4; the image in [DEVICE-SETUP.md](DEVICE-SETUP.md) |
-| Management station | Devices, for SSH | the `iot-fleet` SSH key, whose public half is built into the image | — | Step 4.4; the image in [DEVICE-SETUP.md](DEVICE-SETUP.md) |
+| **You**, the lab's administrator | AWS console and CLI (the lab account) | your IAM user's password and MFA; `aws login` for the CLI (short-lived, refreshed for up to 12 hours; no access keys) | `AdministratorAccess`, attached to the IAM user | Step 2.1 |
+| Management station (Roles Anywhere, default) | AWS | its own certificate, signed by its own Roles Anywhere CA; AWS trusts that CA as a trust anchor | `IoTFleetStationRole` | the CA in Step 3.4; the trust anchor, role and profile in Step 3.5, by `workstation/4_create_aws-resources.sh` |
+| Management station (EC2, option) | AWS | the EC2 instance profile: AWS hands the instance temporary credentials through its metadata service (IMDSv2) | `IoTFleetStationRole` | Step 3.5, by `workstation/4_create_aws-resources.sh --station ec2` |
+| Management station | Devices, during enrollment | its MQTT server certificate, signed by the *station CA*. Devices trust that CA because it is built into the image | — | Step 3.4; the image in [DEVICE-SETUP.md](DEVICE-SETUP.md) |
+| Management station | Devices, for SSH | the `iot-fleet` SSH key, whose public half is built into the image | — | Step 3.4; the image in [DEVICE-SETUP.md](DEVICE-SETUP.md) |
 | Device | management station, during enrollment | its one-time enrollment token | — | [DEVICE-SETUP.md](DEVICE-SETUP.md) |
-| Device | AWS | its device certificate, issued by AWS IoT from the device's CSR when an administrator approves it | the IoT policy `IoTFleetCoreDevicePolicy`, and `GreengrassV2TokenExchangeRole` through the role alias (1-hour credentials) | Steps 2.12, 3.4 and 3.5; the certificate in [DEVICE-SETUP.md](DEVICE-SETUP.md) |
+| Device | AWS | its device certificate, issued by AWS IoT from the device's CSR when an administrator approves it | the IoT policy `IoTFleetCoreDevicePolicy`, and `GreengrassV2TokenExchangeRole` through the role alias (1-hour credentials) | Steps 2.5 to 2.7; the certificate in [DEVICE-SETUP.md](DEVICE-SETUP.md) |
 | AWS | Device | AWS's own server certificates. The device trusts Amazon Root CA 1, built into the image | — | the image |
 
 The station CA and the Roles Anywhere CA are two separate CAs, both on the management station. The station CA only vouches for the management station to the devices. The Roles Anywhere CA only vouches for the management station to AWS. Neither CA signs device certificates; AWS IoT does that.
@@ -60,23 +55,18 @@ The station CA and the Roles Anywhere CA are two separate CAs, both on the manag
 
 **Credentials**
 
-- **No long-lived AWS keys anywhere.** People sign in through Identity Center, with MFA, and receive short-lived credentials. The management station uses IAM Roles Anywhere (default) or an EC2 instance profile, and devices use 1-hour credentials from their certificates. `iotctl` refuses to run if any static key is configured.
-- **The two duties are separate.** The account administrator does IAM, Organizations, Identity Center, buckets, alerts and the guardrail policy in the console, before any script runs. The IoT administrator's scripts and CLI run under `IoTFleetIoTAdministrator`, which can't change any of that, and a test checks that no workstation script tries. The setup scripts refuse to run on the management station, which only ever holds the least-privilege `IoTFleetStationRole`. `workstation/4_verify_console-setup.sh` lets the IoT administrator confirm, read-only, that the console work matches the repository.
-- **Administrator access is tracked, not gated.** Members of `IoTFleetAdmins` hold `AdministratorAccess` on the fleet account as a standing assignment, with no request or approval step ([Part 5](FIRST-TIME-SETUP.md#part-5-track-administrator-access)). Nothing stops an administrator session from being used, so the protection is detection: every session sends an alert, and you investigate the ones you didn't expect. An administrator can widen what devices may do in AWS (the device role, its role alias and the device IoT policy), but can't run code on them. The device role is the account administrator's; the device IoT policy and role alias are the IoT administrator's. Operators get `IoTFleetReadOnly`; a small group gets `IoTFleetBreakGlass`, which can only stop things. Neither can deploy, issue certificates, open tunnels or change IAM. Every administrator or break-glass session, every Identity Center or Organization policy change, and any root user activity sends an alert email.
-- **Only the management station starts things on the devices.** The service control policy `IoTFleetGuardrails` on the fleet account denies deploying, publishing components, issuing device certificates, attaching IoT policies, changing rings, creating jobs and opening tunnels to everyone except `IoTFleetStationRole`, **including administrators**. A stolen administrator session can't push software to the fleet. It also keeps the fleet account's alerts out of reach of anything but an administrator session (the organization trail is out of reach of the fleet account altogether), and the account can't leave the Organization.
+- **No long-lived AWS keys anywhere.** You sign in as an IAM user with MFA, and `aws login` gives the CLI short-lived credentials. The management station uses IAM Roles Anywhere (default) or an EC2 instance profile, and devices use 1-hour credentials from their certificates. `iotctl` refuses to run if any static key is configured, and no workstation script creates an access key.
+- **Setup and operations stay apart, even with one person.** Your `AdministratorAccess` session on the workstation creates the AWS resources (Part 2 and Step 3.5). Day-to-day lifecycle work (enrolling, deploying, jobs, rotation, tunnels, retirement) goes through `iotctl` on the management station, under the least-privilege `IoTFleetStationRole`. The setup scripts refuse to run on the management station, and the station never holds your credentials.
+- **What devices may do in AWS is set by the device role, its role alias and the device IoT policy**, all rendered from this repository and checked by `tests/run.sh` before the scripts apply them.
 
-**Least privilege: what each step allows.** Each permission is as narrow as the job needs. You can read every policy offline with `workstation/lib/policy.sh render`; the account administrator pastes those files into the console.
+**Least privilege: what each step allows.** Each permission is as narrow as the job needs. You can read every policy offline with `workstation/lib/policy.sh render`; the scripts apply exactly those files.
 
 | Resource | Allows only | Created in |
 |---|---|---|
-| S3 artifact bucket | no public access, encryption at rest, versioning, HTTPS-only requests; devices cannot write to it | Step 2.12 |
-| `GreengrassV2TokenExchangeRole` (devices' AWS role) | read fleet component artifacts; write its own Greengrass log streams (no S3 writes) | Step 2.12 |
-| `IoTFleetCoreDevicePolicy` (IoT policy on each device certificate) | connect, publish and subscribe only as the thing the certificate belongs to; receive only its own tunnel notifications; use only the fleet role alias | Step 3.5 |
-| `IoTFleetStationRole` (management station's AWS role) | fleet operations, with no IAM access, no policy authoring, and SSH tunnels to `edge-*` things only | Step 2.15 or 4.5 |
-| `IoTFleetReadOnly` (people: operators) | viewing fleet things, rings, certificates, deployments, core devices, fleet logs and CloudTrail; no changes | Step 2.9 |
-| `IoTFleetBreakGlass` (people: emergencies) | deactivating or revoking certificates, cancelling deployments, closing tunnels, disabling the station's AWS access; nothing that starts or grants anything | Step 2.9 |
-| `IoTFleetIoTAdministrator` (people: the IoT administrator) | the read-only views, plus creating the device IoT policy, the role alias and the rings; passing the device role to IoT; read access to the console-built resources; no IAM, Organization or Identity Center, and nothing in the SCP's station-only list | Step 2.9 |
-| `IoTFleetGuardrails` (SCP on the fleet account) | denies, to everyone but `IoTFleetStationRole`: deployments, component versions, device certificates, IoT policy and ring changes, jobs and tunnels. Denies changes to the fleet's alerts except from `AdministratorAccess`, and leaving the Organization. Stop actions stay allowed | Step 2.13 |
+| S3 artifact bucket | no public access, encryption at rest, versioning, HTTPS-only requests; devices cannot write to it | Step 2.5 |
+| `GreengrassV2TokenExchangeRole` (devices' AWS role) | read fleet component artifacts; write its own Greengrass log streams (no S3 writes) | Step 2.5 |
+| `IoTFleetCoreDevicePolicy` (IoT policy on each device certificate) | connect, publish and subscribe only as the thing the certificate belongs to; receive only its own tunnel notifications; use only the fleet role alias | Step 2.7 |
+| `IoTFleetStationRole` (management station's AWS role) | fleet operations, with no IAM access, no policy authoring, and SSH tunnels to `edge-*` things only | Step 3.5 |
 
 **Device identity and enrollment**
 
@@ -103,3 +93,19 @@ The station CA and the Roles Anywhere CA are two separate CAs, both on the manag
 - **Every change to a running device arrives through AWS.** Components and host updates through Greengrass deployments; reboots, checks and certificate rotation through AWS IoT Jobs that only the management station can create, and that the device's agent accepts only from a fixed list of actions. The secure tunnel is for interactive shells only.
 - **Components bring their own programs.** A service's binaries and libraries ship inside its component, built from pinned, signature-checked Ubuntu packages and checked file by file on the device before use. The baseline installs no service software, so adding a service never changes the host.
 - **Hardware access is by group, not root:** `plugdev` (USB), `dialout` (USB serial), `bluetooth` (BlueZ over D-Bus), and one sudo rule for a read-only WiFi scan. WiFi is never associated and Bluetooth networking (`bnep`) is blocked, so neither radio can become a network path.
+
+## What the simple lab leaves out
+
+This branch keeps every protection on the devices and the management station: device keys made on the device, two-factor enrollment, the station as the devices' only peer, the device firewall, the bounded SSH window, pinned releases and staged rings. What it drops is the AWS account structure that protects a fleet run by several people. Compared with the multi-account design on the `main` branch:
+
+| Left out | What it did there | In the lab |
+|---|---|---|
+| a separate fleet member account in an AWS Organization | let a service control policy guard the fleet, and kept fleet administrators out of the Organization | one standalone account |
+| the service control policy `IoTFleetGuardrails` | denied deploying, issuing device certificates, creating jobs and opening tunnels to everyone but `IoTFleetStationRole`, administrators included | your `AdministratorAccess` session *could* deploy to or enroll devices directly. Don't: go through `iotctl`, so the lifecycle you test is the real one |
+| IAM Identity Center, groups and permission sets (operators, break-glass, IoT administrator) | separate duties for separate people | one IAM user with `AdministratorAccess` |
+| the organization trail and access alerts | an alert for every administrator or root session, Organization or Identity Center change | CloudTrail's default 90-day event history in the account. Nothing alerts |
+| a read-only verifier of console work | let the IoT administrator check what the account administrator built | not needed: the scripts apply the rendered policies themselves |
+
+**Break-glass in the lab** is your own session. If the management station is down and something must stop: set a device certificate INACTIVE or REVOKED (**IoT Core → Security → Certificates**), cancel a deployment (**IoT Greengrass → Deployments**), close a tunnel, or cut off the station by disabling the Roles Anywhere trust anchor `iot-fleet-station` (or detaching its EC2 instance profile).
+
+Don't use the lab account for a production fleet. Moving to production means the `main` branch's setup, with its own account, people and guardrails.

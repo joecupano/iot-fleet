@@ -2,57 +2,27 @@
 
 Documentation for every AWS service and API this project uses, grouped by where it appears. Identity, credential and certificate management comes first because it carries the most risk. Verify links against current AWS documentation, since AWS reorganizes pages occasionally.
 
-Steps are named as in [FIRST-TIME-SETUP.md](FIRST-TIME-SETUP.md#part-3-aws-iot-setup-scripts): "Step 3.4" is the guide step that runs `workstation/5_create_role-alias.sh`. Part 2 steps are the AWS account administrator's console work; Part 3 steps are the IoT administrator's scripts. The table in Part 3 of the guide maps each script to its step.
+Steps are named as in [FIRST-TIME-SETUP.md](FIRST-TIME-SETUP.md): "Step 2.6" is the guide step that runs `workstation/5_create_role-alias.sh`. Part 2 is the AWS setup (one account, one person; scripts after the console work of Step 2.1), Part 3 the management station.
 
 ## 1. Identity, credentials and certificates
 
-### 1.1 People's access: IAM Identity Center (SSO)
+### 1.1 Your access: an IAM user and `aws login`
 
-Used by Steps 3.1 and 3.2 (`aws configure sso`, `aws sso login`). People use short-lived credentials, and no long-lived access keys exist. Administrator access to the fleet is a standing assignment tracked by alerts (section 1.1a).
+Used by Steps 2.1, 2.2 and 2.4. You sign in to the console as an IAM user with MFA, and `aws login` turns that sign-in into short-lived CLI credentials. No long-lived access keys exist.
 
-- [What is IAM Identity Center](https://docs.aws.amazon.com/singlesignon/latest/userguide/what-is.html)
-- [Getting started with IAM Identity Center (enable it)](https://docs.aws.amazon.com/singlesignon/latest/userguide/get-set-up-for-idc.html)
-- [Organization and account instances of IAM Identity Center](https://docs.aws.amazon.com/singlesignon/latest/userguide/identity-center-instances.html)
-- [Add users to the Identity Center directory](https://docs.aws.amazon.com/singlesignon/latest/userguide/addusers.html)
-- [Permission sets](https://docs.aws.amazon.com/singlesignon/latest/userguide/permissionsetsconcept.html)
-- [Set the session duration of a permission set](https://docs.aws.amazon.com/singlesignon/latest/userguide/howtosessionduration.html)
-- [Assign user access to AWS accounts](https://docs.aws.amazon.com/singlesignon/latest/userguide/assignusers.html)
-- [The AWS access portal URL (find and customize it)](https://docs.aws.amazon.com/singlesignon/latest/userguide/howtochangeURL.html)
-- [Configuring the AWS CLI to use IAM Identity Center](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html)
-- [`aws configure sso`](https://docs.aws.amazon.com/cli/latest/reference/configure/sso.html)
-- [`aws sso login`](https://docs.aws.amazon.com/cli/latest/reference/sso/login.html)
+- [Login for AWS local development using console credentials (`aws login`)](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html)
+- [AWS managed policy `SignInLocalDevelopmentAccess`](https://docs.aws.amazon.com/signin/latest/userguide/security-iam-awsmanpol.html)
+- [Creating an IAM user](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_users_create.html)
+- [MFA in IAM](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_mfa.html)
+- [Root user best practices](https://docs.aws.amazon.com/IAM/latest/UserGuide/root-user-best-practices.html)
 - [Installing or updating AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)
 - [IAM security best practices (temporary credentials over long-term keys)](https://docs.aws.amazon.com/IAM/latest/UserGuide/best-practices.html)
 - [`aws sts get-caller-identity`](https://docs.aws.amazon.com/cli/latest/reference/sts/get-caller-identity.html)
-
-### 1.1a Accounts, people and guardrails (Part 2, Steps 2.8 to 2.14, Part 5)
-
-Used to put the fleet in its own member account, guard it with a service control policy, give people read-only and break-glass permission sets alongside the administrators' standing access, and alert on Identity Center and Organization changes, elevated sessions and root activity.
-
-- [AWS Organizations: terminology and concepts (management and member accounts)](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_getting-started_concepts.html)
-- [Creating a member account in your organization](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_accounts_create.html)
-- [Best practices for the management account](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_best-practices_mgmt-acct.html)
-- [Enabling and disabling policy types (SCPs)](https://docs.aws.amazon.com/organizations/latest/userguide/enable-policy-type.html)
-- [SCP syntax](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_scps_syntax.html)
-- [Quotas for AWS Organizations (SCP size)](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_reference_limits.html)
-- [IAM condition key `aws:PrincipalArn`](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html#condition-keys-principalarn)
-- [Creating a trail for an organization](https://docs.aws.amazon.com/awscloudtrail/latest/userguide/creating-trail-organization.html)
-
-- [Root user best practices](https://docs.aws.amazon.com/IAM/latest/UserGuide/root-user-best-practices.html)
-- [Multi-factor authentication in IAM Identity Center](https://docs.aws.amazon.com/singlesignon/latest/userguide/enable-mfa.html)
-- [Add groups to the Identity Center directory](https://docs.aws.amazon.com/singlesignon/latest/userguide/addgroups.html)
-- [Logging IAM Identity Center API calls with CloudTrail](https://docs.aws.amazon.com/singlesignon/latest/userguide/logging-using-cloudtrail.html)
-- [Service control policies (they don't apply to the management account)](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_scps.html)
-- [Creating a CloudTrail trail](https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-create-and-update-a-trail.html)
-- [Amazon S3 bucket policy for CloudTrail](https://docs.aws.amazon.com/awscloudtrail/latest/userguide/create-s3-bucket-policy-for-cloudtrail.html)
-- [EventBridge: events from AWS services via CloudTrail](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-service-event-cloudtrail.html)
-- [EventBridge event pattern operators (including wildcard)](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-create-pattern-operators.html)
-- [EventBridge input transformation](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-transform-target-input.html)
-- [Amazon SNS email notifications](https://docs.aws.amazon.com/sns/latest/dg/sns-email-notifications.html)
+- [CloudTrail event history (90 days, no trail needed)](https://docs.aws.amazon.com/awscloudtrail/latest/userguide/view-cloudtrail-events.html)
 
 ### 1.2 Management station credentials: EC2 instance profile
 
-Used by Step 2.15 with `CRED_MODE=ec2`. The management station receives `IoTFleetStationRole` through the instance profile, and no access keys are created.
+Used by Step 3.5 (`workstation/4_create_aws-resources.sh --station ec2`) with `CRED_MODE=ec2`. The management station receives `IoTFleetStationRole` through the instance profile, and no access keys are created.
 
 - [IAM roles for Amazon EC2](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/iam-roles-for-amazon-ec2.html)
 - [Using instance profiles](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2_instance-profiles.html)
@@ -67,7 +37,7 @@ Used by Step 2.15 with `CRED_MODE=ec2`. The management station receives `IoTFlee
 
 ### 1.3 Management station credentials: IAM Roles Anywhere (on-premises)
 
-Used by Step 4.5 (the account administrator, in the console) with `CRED_MODE=rolesanywhere`. The management station's private CA signs a certificate that the management station exchanges for temporary role credentials. The CA certificate is the only item handed to the account administrator, and it contains no secrets.
+Used by Step 3.5 (`workstation/4_create_aws-resources.sh --station rolesanywhere`) with `CRED_MODE=rolesanywhere`. The management station's private CA signs a certificate that the management station exchanges for temporary role credentials. The CA certificate is the only item copied to the workstation, and it contains no secrets.
 
 - [What is IAM Roles Anywhere](https://docs.aws.amazon.com/rolesanywhere/latest/userguide/introduction.html)
 - [Getting started: trust anchor, profile, role](https://docs.aws.amazon.com/rolesanywhere/latest/userguide/getting-started.html)
@@ -107,7 +77,7 @@ Used by enrollment (`create-certificate-from-csr`), rotation and retirement. Eac
 
 ### 1.5 Device authorization: IoT policies and thing policy variables
 
-Used by Step 3.5 (`IoTFleetCoreDevicePolicy`). The policy is bound to each device's own thing, so a device can act only as itself.
+Used by Step 2.7 (`IoTFleetCoreDevicePolicy`). The policy is bound to each device's own thing, so a device can act only as itself.
 
 - [AWS IoT Core policies](https://docs.aws.amazon.com/iot/latest/developerguide/iot-policies.html)
 - [AWS IoT Core policy variables (`iot:Connection.Thing.ThingName` and others)](https://docs.aws.amazon.com/iot/latest/developerguide/iot-policy-variables.html)
@@ -127,7 +97,7 @@ Used by Step 3.5 (`IoTFleetCoreDevicePolicy`). The policy is bound to each devic
 
 ### 1.6 Device access to AWS services: token exchange role and role alias
 
-Used by Steps 2.12 and 3.4. A device presents its X.509 certificate to the IoT credentials provider and receives short-lived credentials. This is how it downloads component artifacts and writes its own Greengrass logs.
+Used by Steps 2.5 and 2.6. A device presents its X.509 certificate to the IoT credentials provider and receives short-lived credentials. This is how it downloads component artifacts and writes its own Greengrass logs.
 
 - [Authorizing direct calls to AWS services using the IoT credentials provider](https://docs.aws.amazon.com/iot/latest/developerguide/authorizing-direct-aws.html)
 - [Role alias (`CreateRoleAlias`)](https://docs.aws.amazon.com/iot/latest/developerguide/authorizing-direct-aws.html#create-role-alias)
@@ -155,7 +125,7 @@ Used by enrollment and `iotctl tunnel`. Tunnels replace inbound SSH on the devic
 - [Provisioning devices that have device certificates (background on the options)](https://docs.aws.amazon.com/iot/latest/developerguide/provision-wo-cert.html)
 - [Device provisioning overview](https://docs.aws.amazon.com/iot/latest/developerguide/iot-provision.html)
 
-## 2. AWS IoT Core: things and groups (Steps 3.5 and 3.6, enrollment)
+## 2. AWS IoT Core: things and groups (Steps 2.7 and 2.8, enrollment)
 
 - [Managing things with the registry](https://docs.aws.amazon.com/iot/latest/developerguide/thing-registry.html)
 - [Thing groups](https://docs.aws.amazon.com/iot/latest/developerguide/thing-groups.html)
@@ -178,7 +148,7 @@ Used by enrollment and `iotctl tunnel`. Tunnels replace inbound SSH on the devic
 - [Job rollout, abort and timeout configuration](https://docs.aws.amazon.com/iot/latest/developerguide/jobs-configurations-details.html)
 - [`aws iot create-job`](https://docs.aws.amazon.com/cli/latest/reference/iot/create-job.html), [`describe-job-execution`](https://docs.aws.amazon.com/cli/latest/reference/iot/describe-job-execution.html), [`cancel-job-execution`](https://docs.aws.amazon.com/cli/latest/reference/iot/cancel-job-execution.html)
 
-## 3. AWS IoT Greengrass (Steps 3.4 and 3.6, releases, host updates)
+## 3. AWS IoT Greengrass (Steps 2.6 and 2.8, releases, host updates)
 
 - [What is AWS IoT Greengrass](https://docs.aws.amazon.com/greengrass/v2/developerguide/what-is-iot-greengrass.html)
 - [Greengrass nucleus lite](https://docs.aws.amazon.com/greengrass/v2/developerguide/greengrass-nucleus-lite-component.html)
@@ -200,7 +170,7 @@ Used by enrollment and `iotctl tunnel`. Tunnels replace inbound SSH on the devic
 
 - [Ubuntu snapshot service](https://snapshot.ubuntu.com/) (not AWS, and used only by the workstation: `workstation/hostupdate.sh` builds change sets from a snapshot; devices never contact it; see [Ubuntu's announcement](https://ubuntu.com/blog/ubuntu-snapshots-on-azure-ensuring-predictability-and-consistency-in-cloud-deployments))
 
-## 4. Amazon S3 (Step 2.12, release artifacts)
+## 4. Amazon S3 (Step 2.5, release artifacts)
 
 The artifact bucket blocks public access, uses encryption, versioning and an HTTPS-only policy, and denies device writes.
 

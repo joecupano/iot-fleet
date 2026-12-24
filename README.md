@@ -1,11 +1,14 @@
-# IoT Fleet
+# IoT Fleet: simple lab
 
 A fleet of edge devices managed with **AWS IoT Greengrass nucleus lite**.
+
+**This is the `simple` branch:** a lab for testing the lifecycle management of the devices and their workloads, run by **one person in one AWS account**. Scripts create every AWS resource, and a teardown script resets the lab. The devices, the management station and `iotctl` work exactly as on `main`. Only the multi-person, multi-account AWS setup is gone (AWS Organization, IAM Identity Center, service control policy, alerts); [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md#what-the-simple-lab-leaves-out) lists what that gives up.
+
 - **Application-neutral:** this branch covers only the secure onboarding and lifecycle management of the edge devices: enrollment, identity and certificates, release rings, host updates, remote actions, shell access and retirement. It carries no application, and devices have no data path to S3.
 - **Two device types, one OS:** Raspberry Pi 4/5 (arm64) and Intel N100 NUC (x86_64), both on Ubuntu 24.04 LTS Server. Every device has wired Ethernet (its only network), USB, Bluetooth LE and WiFi (scanning only, never connected).
 - **Generic devices:** devices carry no application software in their image. Whatever a fleet later runs arrives through Greengrass after enrollment.
 
-A single **management station** is the control point and the devices' only trusted peer. Administrators log in to their own accounts on the management station and run `iotctl`. People never hold device keys. The fleet runs in its own AWS member account. Operators can view the fleet, a small group can stop things in an emergency, and administrators hold `AdministratorAccess` as a standing assignment: tracked, not gated, because every administrator session sends an alert. A service control policy lets only the management station deploy to the devices or issue their certificates.
+A single **management station** is the control point and the devices' only trusted peer. You log in to your own account on the management station and run `iotctl`, which acts with the station's least-privilege AWS role. You never hold device keys. On the workstation you sign in to the lab's AWS account as an IAM user with `aws login` (short-lived credentials, no access keys), and only for setup and teardown.
 
 ## How it works
 
@@ -74,7 +77,7 @@ flowchart LR
 
 | I want to… | Read |
 |---|---|
-| Set everything up for the first time, step by step (Step 1.1 to 5.2): my workstation, the AWS console (the account administrator's part), the AWS IoT setup (the IoT administrator's part) and the management station | [docs/FIRST-TIME-SETUP.md](docs/FIRST-TIME-SETUP.md) |
+| Set everything up for the first time, step by step (Step 1.1 to 3.6): my workstation, the AWS account and its resources, and the management station | [docs/FIRST-TIME-SETUP.md](docs/FIRST-TIME-SETUP.md) |
 | Understand the security model: keys, certificates, AWS roles and who trusts whom | [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md) |
 | See exactly how the project uses PKI: CAs, certificate profiles, trust anchors, enrollment binding, renewal and revocation (for readers who know PKI) | [docs/CREDENTIAL.md](docs/CREDENTIAL.md) |
 | Build the Pi and NUC images and add a new device to the fleet | [docs/DEVICE-SETUP.md](docs/DEVICE-SETUP.md) |
@@ -82,8 +85,8 @@ flowchart LR
 | Release the platform components with Greengrass, stage them through the rings, roll back | [docs/RELEASE-MANAGEMENT.md](docs/RELEASE-MANAGEMENT.md) |
 | Change the code and test it | [docs/TESTING.md](docs/TESTING.md) |
 | Plan the FIPS 140-3 work: which cryptographic modules, modes and evidence a qualified release needs on the devices, the management station and the AWS connections | [docs/FIPS-140-3.md](docs/FIPS-140-3.md) |
-| Add a workstation or another administrator to an existing deployment, or replace a workstation | [docs/ADD-WORKSTATION.md](docs/ADD-WORKSTATION.md) |
-| Wipe a lab installation (AWS, workstation, management station, devices) to start again from scratch | [docs/LAB-SETUP.md](docs/LAB-SETUP.md) |
+| Replace the workstation of an existing lab | [docs/ADD-WORKSTATION.md](docs/ADD-WORKSTATION.md) |
+| Reset the devices between test runs, or wipe the whole lab (AWS, workstation, management station, devices) to start again | [docs/LAB-SETUP.md](docs/LAB-SETUP.md) |
 | Look up the AWS documentation behind each service the project uses | [docs/AWS-REFERENCES.md](docs/AWS-REFERENCES.md) |
 | Fix an error during setup | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) |
 
@@ -97,9 +100,10 @@ Each top-level folder holds what runs in one place. `mgt-station/install.sh` cop
 iot-fleet/
 ├── workstation/                     # ADMINISTRATOR WORKSTATION (runs from the checkout; never installed elsewhere)
 │   ├── 1_install_aws-cli.sh … 7_create_iot-deployment-groups.sh
-│   │                                #   AWS setup, in order. 2_ needs no sign-in and renders the policies the account
-│   │                                #   administrator pastes into the console; 3_ to 7_ are the IoT administrator's
-│   │                                #   (sign-in, a read-only check of the console work, role alias, device policy, rings)
+│   │                                #   AWS setup, in order (Steps 2.2 to 2.8). 2_ needs no sign-in and renders the
+│   │                                #   policies; 3_ signs in with aws login; 4_ creates the device role, bucket and
+│   │                                #   (with --station) the station's role; 5_ to 7_ role alias, device policy, rings
+│   ├── teardown-aws.sh              #   lab reset: inventory, or delete the fleet's AWS resources (or only the devices')
 │   ├── image.sh                     #   Greengrass pin, image bundle (station's public identity + edge/host-prep.sh)
 │   ├── hostupdate.sh                #   package change sets for HostUpdate (packages to add, upgrade or remove)
 │   ├── write-token.sh, write-tokens.sh   # enrollment tokens onto Pi boot partitions, NUC EFI partitions or IOT-TOKEN sticks
@@ -131,8 +135,8 @@ iot-fleet/
 
 | Shared (`shared/lib/`) | Administrator half (`workstation/lib/`) | Station half (`mgt-station/lib/`) |
 |---|---|---|
-| `shared/lib/common.sh`: logging, `load_env`, hashing, validation | `workstation/lib/common.sh`: `bootstrap_env`, member-account check, default `env.sh` | `mgt-station/lib/common.sh`: rings, things, approvals, state directories, default `station.env` |
-| `fleetlib.py`: service registry, device, artifact and Greengrass-role policies, the policy linter | `adminfleet.py`: station role and trust, access permission sets, service control policy, alerts | `stationfleet.py`: release manifests, deployments, recipes |
+| `shared/lib/common.sh`: logging, `load_env`, hashing, validation | `workstation/lib/common.sh`: `bootstrap_env`, default `env.sh` | `mgt-station/lib/common.sh`: rings, things, approvals, state directories, default `station.env` |
+| `fleetlib.py`: service registry, device, artifact and Greengrass-role policies, the policy linter | `adminfleet.py`: station role and its trusts | `stationfleet.py`: release manifests, deployments, recipes |
 | `shared/lib/policy.sh`: render a list of policy kinds | `workstation/lib/policy.sh`: renders every policy | `mgt-station/ops/policy.sh`: renders the device and artifact policies only |
 
 The workstation runs from the checkout and reads `shared/` beside it. `mgt-station/install.sh` copies `shared/lib/` to `/opt/iot-fleet/shared/lib/`. `tests/test_layout.sh` fails if `shared/` names anything role-specific or either role carries the other's code. The device baseline has one source, `edge/host-prep.sh`: `workstation/image.sh` builds it into images, and `mgt-station/install.sh` places it in the HostUpdate component on the station, so there is no copy to keep in step. `tests/test_layout.sh` checks that `shared/` names nothing role-specific, that neither role carries the other's code, and that no copy of `host-prep.sh` is committed.

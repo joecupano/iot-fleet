@@ -1,18 +1,13 @@
 #!/bin/bash
 #
-# Step 2.7: working folders, env.sh (resource names) and the rendered policies.
+# Step 2.3: working folders, env.sh (resource names) and the rendered policies.
 #
 #   workstation/2_create_folder-n-environment.sh --account <12-digit fleet account id> [--region us-east-1] [--force]
 #
-# Needs no AWS credentials and makes no AWS calls. The AWS account administrator
-# uses the policies this renders (build/policies/) to build the account side in
-# the console; docs/FIRST-TIME-SETUP.md, Part 2. An existing env.sh is preserved;
-# pass --force to regenerate it.
-#
-# For the Organization-level documents (organization trail bucket, management-account
-# alerts) and, once the station exists, the Roles Anywhere trust, render again:
-#   workstation/lib/policy.sh render --org-id <o-...> --management-account <id> \
-#     [--idc-region <region>] [--trust-anchor-arn <arn>]
+# Needs no AWS credentials and makes no AWS calls. The policies it renders
+# (build/policies/) are what workstation/4_create_aws-resources.sh applies
+# (docs/FIRST-TIME-SETUP.md, Part 2). An existing env.sh is preserved; pass
+# --force to regenerate it.
 #
 # WORKSTATION
 set -euo pipefail
@@ -34,17 +29,17 @@ done
 if [ -f env.sh ] && [ -z "$force" ]; then
   echo "env.sh already exists; leaving it unchanged (use --force to regenerate)."
 else
-  [[ "$account" =~ ^[0-9]{12}$ ]] || { echo "ERROR: --account <12-digit fleet account id> is required (the account administrator has it)" >&2; exit 2; }
+  [[ "$account" =~ ^[0-9]{12}$ ]] || { echo "ERROR: --account <12-digit lab account id> is required (shown at the top right of the AWS console)" >&2; exit 2; }
   [[ "$region" =~ ^[a-z]{2}(-gov)?-[a-z]+-[0-9]$ ]] || { echo "ERROR: --region is not a region name: $region" >&2; exit 2; }
   cat > env.sh <<ENV
-# Fleet account resource names, read by every workstation/ script (not committed).
+# Lab account resource names, read by every workstation/ script (not committed).
 export AWS_PROFILE=\${AWS_PROFILE:-fleet}
 export AWS_REGION=\${AWS_REGION:-$region}
 export ACCOUNT_ID=\${ACCOUNT_ID:-$account}
 export ART_BUCKET=iot-fleet-artifacts-\${ACCOUNT_ID}
 export TES_ROLE=GreengrassV2TokenExchangeRole
 export TES_ALIAS=GreengrassV2TokenExchangeRoleAlias
-export DEVICE_POLICY=IoTFleetCoreDevicePolicy         # scoped per-device IoT policy (Step 3.5)
+export DEVICE_POLICY=IoTFleetCoreDevicePolicy         # scoped per-device IoT policy (Step 2.7)
 ENV
 fi
 

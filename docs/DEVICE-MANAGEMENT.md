@@ -176,7 +176,7 @@ Rotation runs over AWS IoT Jobs: the device returns a CSR (the key never leaves 
 
 #### Certificate compromise
 
-1. Run `iotctl rotate revoke <thing> <cert-id>`. This is immediate and irreversible, and the device also loses its tunnel path. If the management station is down, a member of `IoTFleetBreakGlass` can revoke the certificate in the AWS console instead ([break-glass](FIRST-TIME-SETUP.md#break-glass-when-the-management-station-is-down)).
+1. Run `iotctl rotate revoke <thing> <cert-id>`. This is immediate and irreversible, and the device also loses its tunnel path. If the management station is down, revoke the certificate in the AWS console instead, with your own session ([break-glass in the lab](SECURITY-MODEL.md#what-the-simple-lab-leaves-out)).
 2. Either retire the device (`iotctl retire <thing> --apply --confirm <thing> --skip-drain`), or reflash it and enroll it again with a new token.
 3. Review CloudTrail and the S3 access history for `<prefix>/thing=<thing>/` under each service's data prefix.
 
@@ -205,14 +205,16 @@ S3 data is kept, with Glacier Instant Retrieval after 90 days and no expiration.
 
 ### Administrators
 
+The lab has one administrator, you, added to `iot-management` in [Step 3.6](FIRST-TIME-SETUP.md#step-36-add-yourself-and-record-the-iot-endpoints). The same group takes more people, each with their own account on the station:
+
 ```bash
-sudo usermod -aG iot-management alice          # add: alice logs out and back in, then can run iotctl
-sudo gpasswd -d alice iot-management           # remove: takes effect immediately
+sudo usermod -aG iot-management <user>         # add: they log out and back in, then can run iotctl
+sudo gpasswd -d <user> iot-management          # remove: takes effect immediately
 ```
 
-A new administrator also needs their own workstation, if they build images or run AWS changes: [ADD-WORKSTATION.md](ADD-WORKSTATION.md). Removing someone is one step. Nothing on the devices changes, because people never hold device keys, and `iotctl` uses the station's own AWS role, not theirs.
+Removing someone is one step. Nothing on the devices changes, because people never hold device keys, and `iotctl` uses the station's own AWS role, not theirs. A replacement workstation: [ADD-WORKSTATION.md](ADD-WORKSTATION.md).
 
-**AWS console access** is separate, and managed in IAM Identity Center by group membership: `IoTFleetOperators` (read-only), `IoTFleetIoTAdmins` (the IoT administrator's setup and reads) and `IoTFleetBreakGlass` (emergency stop only). Members of `IoTFleetAdmins` (the account administrators) hold `AdministratorAccess` on the fleet account, and every session sends an alert ([FIRST-TIME-SETUP.md, Part 5](FIRST-TIME-SETUP.md#part-5-track-administrator-access)). Even then, the fleet's service control policy keeps deployments, device certificates and tunnels to the management station. Every group-membership change sends an alert email.
+**AWS console access** is separate: your IAM user, with `AdministratorAccess` on the lab account (Step 2.1). Nothing in AWS stops that session from deploying or issuing certificates directly, so keep lifecycle work in `iotctl` ([what the lab leaves out](SECURITY-MODEL.md#what-the-simple-lab-leaves-out)).
 
 ### Audit
 
@@ -281,7 +283,7 @@ journalctl -u iot-fleet-renew-certs.service    # the timer's output
 
 **If a certificate has already expired,** run `iotctl station renew-certs`. An expired Roles Anywhere certificate can still be renewed: the new pair is signed locally by the station's own CA, so no working AWS credentials are needed. AWS must be reachable, though, because the new pair is tested against it before the station switches to it.
 
-**Replacing the Roles Anywhere CA** (not needed within its 10 years) changes what AWS trusts, so the account administrator replaces the trust anchor in the console ([FIRST-TIME-SETUP.md, Step 4.5](FIRST-TIME-SETUP.md#step-45-roles-anywhere-handoff-on-premises-vm-only)), with an `AdministratorAccess` session ([Administrator access for later changes](FIRST-TIME-SETUP.md#administrator-access-for-later-changes)). There is no automated procedure for it.
+**Replacing the Roles Anywhere CA** (not needed within its 10 years) changes what AWS trusts: copy the new `rolesanywhere-ca.pem` to the workstation and run `workstation/4_create_aws-resources.sh --station rolesanywhere --ca <file>` ([Step 3.5](FIRST-TIME-SETUP.md#step-35-give-the-station-its-aws-access)), which replaces the trust anchor's certificate.
 
 ### Backup and recovery
 

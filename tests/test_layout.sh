@@ -20,7 +20,7 @@ test_host_prep_has_one_committed_source() {
 # neither role's code may be copied into it.
 test_shared_is_role_neutral() {
   local bad="" w
-  for w in bootstrap_env require_member_account access_breakglass access_readonly fleet_scp station_policy \
+  for w in bootstrap_env station_policy station_trust \
            enrollpy require_confirmation render_deployment parse_manifest recipe_fields /etc/iot-fleet \
            station.env sso_ ; do
     ! grep -rqF -- "$w" "$REPO/shared" || bad+=" $w"
@@ -32,7 +32,7 @@ test_shared_is_role_neutral() {
 # Each role gets its own half and none of the other's.
 test_roles_do_not_carry_each_others_code() {
   local f
-  for f in access_breakglass fleet_scp station_policy alert_pattern bootstrap_env require_member_account; do
+  for f in station_policy station_trust bootstrap_env; do
     ! grep -rqF -- "$f" "$REPO/mgt-station" || fail "the management station carries administrator code: $f"
   done
   for f in render_deployment parse_manifest recipe_fields enrollpy require_confirmation; do
@@ -42,8 +42,8 @@ test_roles_do_not_carry_each_others_code() {
   # the station renders only the device and artifact policies
   cp -r "$REPO/mgt-station" "$REPO/shared" "$T/"
   run_ok "$T/mgt-station/ops/policy.sh" render --out "$T/spol"
-  assert_file "$T/spol/thing.json"; assert_no_file "$T/spol/fleet-scp.json"; assert_no_file "$T/spol/access-breakglass.json"
-  run_fail python3 -I "$T/mgt-station/lib/stationfleet.py" render-policy fleet-scp
+  assert_file "$T/spol/thing.json"; assert_no_file "$T/spol/station.json"
+  run_fail python3 -I "$T/mgt-station/lib/stationfleet.py" render-policy station
 }
 
 test_old_top_level_folders_are_gone() {
@@ -89,11 +89,11 @@ test_workstation_works_with_only_edge_and_registry() {
   mkdir -p "$T/repo/mgt-station"; cp -r "$REPO/workstation" "$REPO/shared" "$REPO/edge" "$T/repo/"
   cp -r "$REPO/mgt-station/services" "$T/repo/mgt-station/"
   run_ok "$T/repo/workstation/lib/policy.sh" render --out "$T/pol"
-  assert_file "$T/pol/thing.json"; assert_file "$T/pol/fleet-scp.json"
+  assert_file "$T/pol/thing.json"; assert_file "$T/pol/station.json"
   # Step 2 needs no AWS and renders from this copy alone
   unset FLEET_ENV_FILE FLEET_STATE_DIR
   run_ok "$T/repo/workstation/2_create_folder-n-environment.sh" --account 111122223333
-  assert_file "$T/repo/workstation/build/policies/access-iotadmin.json"
+  assert_file "$T/repo/workstation/build/policies/station.json"
 }
 
 run_tests

@@ -17,7 +17,7 @@ source "$FLEET_ROOT/../shared/lib/common.sh"
 # Stdlib-only Python helper (policy rendering, validation). -I: ignore user site/env.
 fleetpy() { python3 -I "$FLEET_ROOT/lib/adminfleet.py" "$@"; }
 
-# AWS bootstrap steps (3-8) run on the administrator's workstation with SSO
+# AWS setup steps run on the administrator's workstation with your `aws login`
 # credentials, never on the management station, which holds no administrator
 # credentials. Refuse there with a clear message, then load env.sh.
 bootstrap_env() {
@@ -27,15 +27,4 @@ bootstrap_env() {
   FLEET_ENV_FILE="${FLEET_ENV_FILE:-$FLEET_ROOT/env.sh}"
   [ -f "$FLEET_ENV_FILE" ] || die "$FLEET_ENV_FILE not found: run workstation/2_create_folder-n-environment.sh first"
   load_env
-}
-
-# The fleet lives in a MEMBER account of an AWS Organization: service control
-# policies (Step 2.13 of docs/FIRST-TIME-SETUP.md) don't apply to the management account.
-# require_member_account <account id>: refuse otherwise. Uses the current profile.
-require_member_account() {
-  local mgmt
-  mgmt="$(aws organizations describe-organization --query Organization.MasterAccountId --output text 2>/dev/null)" \
-    || die "account $1 is not in an AWS Organization. The fleet needs its own member account (docs/FIRST-TIME-SETUP.md, Part 2)"
-  [ "$mgmt" != "$1" ] \
-    || die "account $1 is the Organization's management account. Sign the fleet profile into the fleet member account instead (docs/FIRST-TIME-SETUP.md, Part 2)"
 }

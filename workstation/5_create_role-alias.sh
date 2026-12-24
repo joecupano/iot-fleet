@@ -1,13 +1,11 @@
 #!/bin/bash
 #
-# Step 5: Role alias for the device token exchange role (IoT administrator)
+# Step 2.6: Role alias for the device token exchange role
 # Devices never hold AWS keys: each presents its certificate to the IoT credentials
-# provider and receives temporary credentials for the Token Exchange role. The AWS
-# account administrator created that role (GreengrassV2TokenExchangeRole, with its
-# scoped inline policy IoTFleetTESScoped) in the console; this creates the role alias
-# devices use to ask for it. The alias is the only IAM-adjacent thing you make, and
-# your permission set lets you pass that one role to IoT and nothing else.
-# Run workstation/4_verify_console-setup.sh first: it checks the role.
+# provider and receives temporary credentials for the Token Exchange role.
+# workstation/4_create_aws-resources.sh created that role (GreengrassV2TokenExchangeRole,
+# with its scoped inline policy IoTFleetTESScoped); this creates the role alias devices
+# use to ask for it.
 #
 # Safe to re-run.
 #

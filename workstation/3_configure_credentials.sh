@@ -1,96 +1,62 @@
 #!/bin/bash
 #
-# 3. Configure short-lived IoT administrator credentials (IAM Identity Center / SSO).
+# Step 2.4: Sign the workstation in to the lab's AWS account with `aws login`.
+#
+#   workstation/3_configure_credentials.sh [--remote]
 #
 # Run on the administrator's workstation, never on the management station.
 #
-# PREREQUISITE, done by hand in the AWS console before this script: IAM Identity Center
-# must already be set up. This script only signs in to it; it creates nothing. The browser
-# page asks you to sign in as an Identity Center USER (not an IAM user, not the root user),
-# so these must exist first:
-#   - the AWS Organization with the fleet member account
-#   - IAM Identity Center enabled as an organization instance
-#   - the group IoTFleetIoTAdmins with your user in it (accept the invitation email, set a
-#     password, register MFA)
-#   - the permission set IoTFleetIoTAdministrator, assigned to that group on the fleet account
-# The AWS account administrator does all of that in the console (docs/FIRST-TIME-SETUP.md,
-# Part 2). You never hold AdministratorAccess or any Organization-level access.
+# The simple lab is one standalone AWS account and one person. You sign in with your
+# console credentials, an IAM user with MFA (docs/FIRST-TIME-SETUP.md, Step 2.1), and
+# the AWS CLI receives short-lived credentials that it refreshes for up to 12 hours.
+# No access keys are created or stored. Needs AWS CLI 2.32.0 or later (Step 2.2).
 #
-# You need your AWS access portal URL before you start. Find it in the AWS console:
-#   IAM Identity Center > Dashboard > "AWS access portal URL"
-#   (it looks like https://d-xxxxxxxxxx.awsapps.com/start or https://<alias>.awsapps.com/start)
-# The wizard cannot continue without it.
+# A browser opens: sign in as your IAM user (not the root user) and approve.
+#   --remote   no browser on this machine (VM, VDI, SSH): the CLI prints a URL; open it
+#              in any browser, sign in, and paste the authorization code back here.
 #
-# Answers to the wizard's questions:
-#   SSO session name:         fleet                 (any name; reused by `aws sso login`)
-#   SSO start URL:            <the access portal URL above>
-#   SSO region:               the region IAM Identity Center is enabled in (for example us-east-1)
-#   SSO registration scopes:  (press Enter)
-# A browser opens: approve the request. Then choose the FLEET member account (for example
-# iot-fleet) and the IoTFleetIoTAdministrator role.
-#   CLI default region:       us-east-1
-#   CLI default output:       json
-# The profile name is fixed to "fleet", which the later scripts expect.
+# The profile name is fixed to "fleet", which the later scripts expect. When commands
+# fail with an expired session, run this script again (or: aws login --profile fleet).
 #
-# Running on a VM, VDI, or over SSH (no local browser)?
-#   The normal flow opens a browser and waits for a localhost callback that never arrives.
-#   Pass --use-device-code to use the RFC 8628 device authorization flow instead: the script
-#   prints a URL and a short code; open the URL in any browser on any machine, enter the
-#   code, approve, and the CLI completes — no localhost callback needed.
-#
-# The session lasts several hours. When commands fail with "Token has expired", run:
-#   aws sso login --profile fleet
-#   (add --use-device-code if you are on a VM/VDI/SSH session)
-#
+# WORKSTATION
 set -euo pipefail
 
 PROFILE=fleet
-DEVICE_CODE=false
+REMOTE=()
+REGION="${AWS_REGION:-us-east-1}"
 
 for arg in "$@"; do
   case "$arg" in
-    --use-device-code) DEVICE_CODE=true ;;
-    *) echo "Unknown argument: $arg" >&2; exit 1 ;;
+    --remote|--use-device-code) REMOTE=(--remote) ;;
+    *) echo "Unknown argument: $arg (usage: $0 [--remote])" >&2; exit 1 ;;
   esac
 done
 
-sso_login() {
-  if $DEVICE_CODE; then
-    aws sso login --profile "$PROFILE" --use-device-code
-  else
-    aws sso login --profile "$PROFILE"
-  fi
-}
-
+[ ! -e /etc/iot-fleet/station.env ] || { echo "ERROR: run this on the administrator workstation, not on the management station" >&2; exit 1; }
 command -v aws >/dev/null || { echo "ERROR: aws not found; run workstation/1_install_aws-cli.sh first" >&2; exit 1; }
 
-if aws configure list-profiles | grep -qx "$PROFILE"; then
-  echo "Profile '$PROFILE' already exists; logging in again."
-  sso_login
-else
-  if $DEVICE_CODE; then
-    aws configure sso --profile "$PROFILE" --use-device-code
-  else
-    aws configure sso --profile "$PROFILE"
-  fi
+# aws login arrived in AWS CLI 2.32.0.
+ver="$(aws --version 2>&1 | sed -n 's|^aws-cli/\([0-9][0-9.]*\).*|\1|p')"
+if [ -z "$ver" ] || [ "$(printf '%s\n2.32.0\n' "$ver" | sort -V | head -1)" != 2.32.0 ]; then
+  echo "ERROR: AWS CLI ${ver:-of unknown version} is too old for 'aws login' (needs 2.32.0 or later); run workstation/1_install_aws-cli.sh" >&2
+  exit 1
 fi
 
-aws configure list-profiles | grep -qx "$PROFILE" \
-  || { echo "ERROR: profile '$PROFILE' was not created (was the SSO start URL left blank?). Re-run." >&2; exit 1; }
-
-# The CLI default region must not be empty: commands typed by hand would fail with
-# "Invalid endpoint: https://iot..amazonaws.com". The scripts use AWS_REGION from env.sh.
+# The region must be set before aws login, or it prompts for one; the scripts use AWS_REGION.
 if [ -z "$(aws configure get region --profile "$PROFILE" 2>/dev/null || true)" ]; then
-  aws configure set region "${AWS_REGION:-us-east-1}" --profile "$PROFILE"
-  echo "No default region was set for '$PROFILE'; set it to ${AWS_REGION:-us-east-1}."
+  aws configure set region "$REGION" --profile "$PROFILE"
 fi
-
 # No pager: commands typed by hand would otherwise stop at a ":" prompt until you press q.
 aws configure set cli_pager "" --profile "$PROFILE"
 
-# Check it worked
-AWS_PROFILE=$PROFILE aws sts get-caller-identity
+aws login --profile "$PROFILE" "${REMOTE[@]}"
 
+# Refuse a root sign-in: use the IAM user from Step 2.1.
+arn="$(AWS_PROFILE=$PROFILE aws sts get-caller-identity --query Arn --output text)"
+case "$arn" in
+  *:root) echo "ERROR: signed in as the root user. Sign in as your IAM user instead (Step 2.1): aws logout --profile $PROFILE, then re-run" >&2; exit 1 ;;
+esac
+echo "Signed in as $arn"
 echo
 echo "In each new shell before the next scripts: export AWS_PROFILE=$PROFILE"
-echo "(workstation/2_create_folder-n-environment.sh already defaults to it.)"
+echo "(workstation/env.sh already defaults to it.)"

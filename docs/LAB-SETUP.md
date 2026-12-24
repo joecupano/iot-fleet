@@ -1,300 +1,77 @@
 # Lab setup: resetting for a fresh install
 
-Use this document to wipe a lab or test installation and start again from [FIRST-TIME-SETUP.md](FIRST-TIME-SETUP.md): a new administrator workstation, a new management station, clean AWS accounts and reflashed devices.
+Use this document to reset the simple lab: either the devices only, to run the lifecycle tests again on the same setup, or everything, to start again from [FIRST-TIME-SETUP.md](FIRST-TIME-SETUP.md) with a new workstation, a new management station, a clean AWS account and reflashed devices.
 
-**Use this only for a lab.** Everything here is destructive: it deletes device identities and the audit trail. Nothing can be recovered afterwards, and every device has to be reflashed and enrolled again.
-
-## What a fresh start means
-
-| Where | Reset by | Section |
-|---|---|---|
-| Administrator workstation | a new VM, or clearing the old one's AWS profiles and local state | [Workstation](#administrator-workstation) |
-| Management station | a new VM. Destroy the old one's disk: it holds the CA keys and the SSH key that old device images trust | [Management station](#management-station) |
-| Edge devices | reflashing every Pi card and NUC disk with a new image | [Edge devices](#edge-devices) |
-| AWS, fleet resources | deleting everything Steps 2.12 to 2.15, 3.4 to 3.6 and 4.5 and the management station created, wherever they live | [Remove the fleet's AWS resources](#remove-the-fleets-aws-resources) |
-| AWS, Organization level | undoing the Organization-level console setup, Steps 2.13 and 2.14 | [Organization-level resources](#organization-level-resources) |
-| Lab state committed in the repository | retiring the HostUpdate package states and change sets recorded from the old images | [Lab state in the repository](#lab-state-in-the-repository) |
-
-Do the AWS part **before** you retire the old workstation if you can: it already has a signed-in profile for the fleet account. Otherwise, configure a profile for the fleet account on the new workstation first ([Sign in to the fleet account to clean it](#sign-in-to-the-fleet-account-to-clean-it)).
-
-## Complete lab rebuild, in order
-
-Use this checklist to tear down a lab and build it again from nothing. Each step links to the details below.
-
-1. **Keep what you need.** Note the values you'll reuse: the fleet region, the Identity Center region, the station's address and edge networks, and `DEVICE_EXTRA_BUCKETS` from the old `/etc/iot-fleet/station.env` (the AWS-owned Greengrass bucket names you found in the lab still apply).
-2. **Stop everything that talks to AWS.** Power off every device and the old management station, so nothing re-creates what you delete.
-3. **Sign in to the fleet account** from the workstation ([Sign in to the fleet account to clean it](#sign-in-to-the-fleet-account-to-clean-it)). Use an `AdministratorAccess` session (the account administrator's): the fleet's service control policy blocks some deletions from anything else.
-4. **Take the inventory** ([Take an inventory first](#take-an-inventory-first)), and check that everything listed belongs to the fleet.
-5. **Remove the fleet's AWS resources**, parts 1 to 9 in order ([Remove the fleet's AWS resources](#remove-the-fleets-aws-resources)).
-6. **Check nothing is left** ([part 10](#10-check-nothing-is-left)): run the inventory again.
-7. **Organization level**, only if you're changing its design or tearing everything down ([Organization-level resources](#organization-level-resources)). Otherwise redoing Steps 2.13 and 2.14 in the console later repairs it.
-8. **Management station:** delete the old VM and its disk ([Management station](#management-station)).
-9. **Workstation:** clear its local state, or start a new VM ([Administrator workstation](#administrator-workstation)).
-10. **Repository:** retire the old images' package states and rebuild the change sets after the new images exist ([Lab state in the repository](#lab-state-in-the-repository)).
-11. **Rebuild** from [FIRST-TIME-SETUP.md](FIRST-TIME-SETUP.md) Step 2.7, then the new images and devices ([Edge devices](#edge-devices), [Then](#then)).
+**Everything here is destructive.** It deletes device identities, releases and logs. Nothing can be recovered afterwards, and every device has to be reflashed and enrolled again.
 
 ## Which situation you're in
 
-**A. Resetting the AWS setup.** Keep the Organization, Identity Center and the member accounts. Do:
-1. [Remove the fleet's AWS resources](#remove-the-fleets-aws-resources) in the **fleet account**. Clean it in place rather than closing it ([why](#closing-the-fleet-account-instead)).
-2. Optionally undo the [Organization-level resources](#organization-level-resources). Redoing Steps 2.13 and 2.14 over them is safe, so you only need to remove them if you're changing their design or tearing everything down.
-3. Continue with [Step 2.7](FIRST-TIME-SETUP.md#step-27-render-the-policies).
+**A. A new test run on the same setup.** Keep AWS, the management station and the workstation; put the devices back to a just-flashed state. See [Reset between test runs](#reset-between-test-runs). Quick, and it re-tests enrollment and the first deployment.
 
-**B. Replacing only the administrator workstation.** Nothing here needs resetting. Follow [ADD-WORKSTATION.md](ADD-WORKSTATION.md): AWS, the management station and the devices stay as they are.
+**B. Replacing only the workstation.** Nothing needs resetting: follow [ADD-WORKSTATION.md](ADD-WORKSTATION.md).
 
-**C. Starting a new test run on the same setup.** Keep AWS, the management station and the workstation, and reset only the devices and what they left behind. See [Reset between test runs](#reset-between-test-runs).
+**C. A complete rebuild.** Remove every fleet resource from the AWS account, replace the management station, clear the workstation and reflash the devices. See [Complete lab rebuild](#complete-lab-rebuild-in-order). The AWS account and your IAM user (Step 2.1) stay.
 
 ## Reset between test runs
 
-Situation C. Use this to put the lab devices back to a just-flashed state while keeping the AWS setup and the management station. It's much quicker than a full rebuild, and it re-tests enrollment and the first deployment. On the management station, as an `iot-management` member:
+Situation A. On the management station:
 
-1. **Stop rollouts.** Cancel any job still in progress with `iotctl device cancel <job-id>` (see [DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md)). Leave the ring deployments in place: a re-enrolled device joining a ring receives that ring's current deployment.
-2. **Retire each device:** `iotctl retire <thing>` to preview, then `iotctl retire <thing> --apply --confirm <thing> --skip-drain`. This revokes and detaches the device's certificate, removes it from its rings, deletes its core device record and its thing, closes its tunnels and unpins its SSH host key. Its S3 data stays. REVOKED certificates stay in AWS for audit; delete them with [part 3](#3-things-and-certificates) if you want a clean list.
+1. **Stop rollouts.** Cancel any job still in progress with `iotctl device cancel <job-id>` ([DEVICE-MANAGEMENT.md](DEVICE-MANAGEMENT.md)). Leave the ring deployments in place: a re-enrolled device joining a ring receives that ring's current deployment.
+2. **Retire each device:** `iotctl retire <thing>` to preview, then `iotctl retire <thing> --apply --confirm <thing> --skip-drain`. This revokes and detaches the device's certificate, removes it from its rings, deletes its core device record and its thing, closes its tunnels and unpins its SSH host key. Retiring through `iotctl` is itself part of the lifecycle under test, so prefer it.
 3. **Clear refused or stale enrollment requests:** `iotctl enroll queue`, and reject anything left from the old run.
-4. **Optional: return the rings to a known release.** To start from the first releases again, deploy them to each ring (`iotctl release deploy …`). A canary pass recorded for a release stays recorded; re-run `verify-canary` after the devices are back.
-5. **Optional: the device logs.** Delete the old devices' log groups ([part 8](#8-cloudwatch-log-groups)) so the new run's logs start empty.
+4. **Optional: clean what retirement leaves in AWS.** Revoked certificates stay for audit, and the devices' log groups stay. To remove them, and anything a failed retirement left behind, run the teardown in devices-only mode from the workstation (signed in, Step 2.4):
+
+   ```bash
+   workstation/teardown-aws.sh --devices-only                                  # inventory: lists, changes nothing
+   workstation/teardown-aws.sh --devices-only --apply --confirm <account id>   # delete
+   ```
+
+   It removes `edge-*` things, their certificates and the detached REVOKED ones, `edge-*` core devices, tunnels, `iotfleet-*` jobs and the `/aws/greengrass/*` log groups. It keeps the releases, components, rings, policies, roles, bucket and the station's access.
+5. **Optional: return the rings to a known release.** To start from the first releases again, deploy them to each ring (`iotctl release deploy …`). A canary pass recorded for a release stays recorded; re-run `verify-canary` after the devices are back.
 6. **Reflash and re-enroll.** Reflash each device with the current image ([Edge devices](#edge-devices)), write a new token, boot it and approve it again. Thing names don't change: a NUC's name comes from its hardware, and a Pi's from its serial number.
 
 The image doesn't need rebuilding unless the management station changed (a new station means new CAs and a new SSH key, so a [complete rebuild](#complete-lab-rebuild-in-order)). The HostUpdate package states stay valid as long as you flash the same image builds.
 
-## Sign in to the fleet account to clean it
+## Complete lab rebuild, in order
 
-From a workstation with the AWS CLI (Step 3.1), make a profile for the account that holds the fleet's resources, and use it for everything in the next section. A separate name keeps it apart from the new `fleet` profile:
-
-```bash
-aws configure sso --profile fleet-old       # choose the account and AdministratorAccess
-export AWS_PROFILE=fleet-old
-export AWS_REGION=us-east-1                # the fleet region (AWS_REGION in the old env.sh)
-export IDC_REGION=us-east-1                # the region IAM Identity Center is enabled in
-ACCT="$(aws sts get-caller-identity --query Account --output text)"; echo "$ACCT"
-```
-
-Check that the account number shown is the one you mean to wipe.
-
-## Take an inventory first
-
-These commands only read. Run them, and check that everything listed belongs to the fleet before you delete anything. The deletion loops below act on **every** thing, certificate, core device, private component and `/aws/greengrass` log group in the region. If the account holds anything else of that kind, filter the loops by name instead.
-
-```bash
-aws greengrassv2 list-deployments --history-filter ALL --query 'deployments[].[deploymentId,deploymentStatus,targetArn]' --output text
-aws greengrassv2 list-core-devices --query 'coreDevices[].coreDeviceThingName' --output text
-aws greengrassv2 list-components --scope PRIVATE --query 'components[].componentName' --output text
-aws iot list-things --query 'things[].thingName' --output text
-aws iot list-certificates --query 'certificates[].[certificateId,status]' --output text
-aws iot list-policies --query 'policies[].policyName' --output text
-aws iot list-role-aliases --output text
-aws iot list-thing-groups --query 'thingGroups[].groupName' --output text
-aws iot list-jobs --query 'jobs[].[jobId,status]' --output text
-aws iotsecuretunneling list-tunnels --query 'tunnelSummaries[].[tunnelId,status]' --output text
-aws rolesanywhere list-trust-anchors --query 'trustAnchors[].[name,trustAnchorId]' --output text
-aws rolesanywhere list-profiles --query 'profiles[].[name,profileId]' --output text
-aws iam list-roles --query "Roles[?starts_with(RoleName,'IoTFleet') || starts_with(RoleName,'Greengrass')].RoleName" --output text
-aws iam list-instance-profiles --query "InstanceProfiles[?starts_with(InstanceProfileName,'IoTFleet')].InstanceProfileName" --output text
-aws s3api list-buckets --query "Buckets[?starts_with(Name,'iot-fleet-')].Name" --output text
-aws logs describe-log-groups --log-group-name-prefix /aws/greengrass --query 'logGroups[].logGroupName' --output text
-aws cloudtrail describe-trails --query 'trailList[].[Name,HomeRegion,IsOrganizationTrail]' --output text
-for r in $(printf '%s\n' us-east-1 "$AWS_REGION" "$IDC_REGION" | sort -u); do
-  echo "== $r"
-  aws --region "$r" events list-rules --name-prefix iot-fleet-access- --query 'Rules[].Name' --output text
-  aws --region "$r" sns list-topics --query "Topics[?ends_with(TopicArn,':iot-fleet-access-alerts')].TopicArn" --output text
-done
-```
+1. **Keep what you need.** Note the values you'll reuse: the region, the station's address and edge networks, and `DEVICE_EXTRA_BUCKETS` from the old `/etc/iot-fleet/station.env` (the AWS-owned Greengrass bucket names you found in the lab still apply).
+2. **Stop everything that talks to AWS.** Power off every device and the old management station, so nothing re-creates what you delete.
+3. **Remove the fleet's AWS resources** from the workstation, signed in with `aws login` (Step 2.4): [Remove the fleet's AWS resources](#remove-the-fleets-aws-resources).
+4. **Management station:** delete the old VM and its disk ([Management station](#management-station)).
+5. **Workstation:** clear its local state, or start a new VM ([Administrator workstation](#administrator-workstation)).
+6. **Repository:** retire the old images' package states, and rebuild the change sets after the new images exist ([Lab state in the repository](#lab-state-in-the-repository)).
+7. **Rebuild** from [FIRST-TIME-SETUP.md](FIRST-TIME-SETUP.md) Step 2.3, then the new images and devices ([Edge devices](#edge-devices), [Then](#then)).
 
 ## Remove the fleet's AWS resources
 
-Do this in the account that holds them: the fleet account. Power off the devices and the old management station first, so nothing re-creates what you delete. Work through the parts in order: later ones fail while earlier ones still refer to them.
-
-### 1. Greengrass
-
-Cancel active deployments, then delete all deployments, core devices and the fleet's private component versions:
+`workstation/teardown-aws.sh` does it, in the order AWS needs (later parts fail while earlier ones still refer to them). Run it first without options: it only reads, and prints every deletion it would make as `would: aws …`. Check that everything listed belongs to the lab.
 
 ```bash
-for d in $(aws greengrassv2 list-deployments --history-filter ALL --query 'deployments[?deploymentStatus==`ACTIVE`].deploymentId' --output text); do
-  aws greengrassv2 cancel-deployment --deployment-id "$d"
-done
-for d in $(aws greengrassv2 list-deployments --history-filter ALL --query 'deployments[].deploymentId' --output text); do
-  aws greengrassv2 delete-deployment --deployment-id "$d"
-done
-for t in $(aws greengrassv2 list-core-devices --query 'coreDevices[].coreDeviceThingName' --output text); do
-  aws greengrassv2 delete-core-device --core-device-thing-name "$t"
-done
-for c in $(aws greengrassv2 list-components --scope PRIVATE --query 'components[].arn' --output text); do
-  for v in $(aws greengrassv2 list-component-versions --arn "$c" --query 'componentVersions[].arn' --output text); do
-    aws greengrassv2 delete-component --arn "$v"
-  done
-done
+workstation/teardown-aws.sh                                     # inventory: changes nothing
+workstation/teardown-aws.sh --apply --confirm <account id>      # delete
+workstation/teardown-aws.sh                                     # again: it should list nothing
 ```
 
-### 2. Tunnels and jobs
+`--confirm` must repeat the account ID in `workstation/env.sh`, and the script stops if the profile is signed in to a different account. What it removes, in order:
 
-```bash
-for t in $(aws iotsecuretunneling list-tunnels --query 'tunnelSummaries[?status==`OPEN`].tunnelId' --output text); do
-  aws iotsecuretunneling close-tunnel --tunnel-id "$t" --delete
-done
-for j in $(aws iot list-jobs --query 'jobs[].jobId' --output text); do
-  aws iot delete-job --job-id "$j" --force
-done
-```
-
-Greengrass carries out each deployment as an IoT job in its own namespace; any left after part 1 are deleted by the second loop. `--force` also deletes jobs that are still in progress.
-
-```bash
-for j in $(aws iot list-jobs --namespace-id aws-gg-deployment --query 'jobs[].jobId' --output text 2>/dev/null); do
-  aws iot delete-job --job-id "$j" --namespace-id aws-gg-deployment --force
-done
-```
-
-### 3. Things and certificates
-
-Detach each thing's certificates and delete the thing. Then detach each certificate's policies, deactivate it and delete it. This also removes the old fleet provisioning claim certificate.
-
-```bash
-for t in $(aws iot list-things --query 'things[].thingName' --output text); do
-  for p in $(aws iot list-thing-principals --thing-name "$t" --query principals --output text); do
-    aws iot detach-thing-principal --thing-name "$t" --principal "$p"
-  done
-  aws iot delete-thing --thing-name "$t"
-done
-for c in $(aws iot list-certificates --query 'certificates[].certificateArn' --output text); do
-  for pol in $(aws iot list-attached-policies --target "$c" --query 'policies[].policyName' --output text); do
-    aws iot detach-policy --policy-name "$pol" --target "$c"
-  done
-  aws iot update-certificate --certificate-id "${c##*/}" --new-status INACTIVE 2>/dev/null || true   # REVOKED stays REVOKED
-  aws iot delete-certificate --certificate-id "${c##*/}"
-done
-```
-
-Detaching takes effect asynchronously. If `delete-thing` or `delete-certificate` says something is still attached, wait a minute and run the loop again.
-
-### 4. IoT policies, role alias, rings
-
-A policy's non-default versions must be deleted before the policy itself:
-
-```bash
-for pol in IoTFleetCoreDevicePolicy; do
-  aws iot get-policy --policy-name "$pol" >/dev/null 2>&1 || continue
-  for v in $(aws iot list-policy-versions --policy-name "$pol" --query 'policyVersions[?!isDefaultVersion].versionId' --output text); do
-    aws iot delete-policy-version --policy-name "$pol" --policy-version-id "$v"
-  done
-  aws iot delete-policy --policy-name "$pol"
-done
-aws iot delete-role-alias --role-alias GreengrassV2TokenExchangeRoleAlias
-for g in $(aws iot list-thing-groups --query 'thingGroups[].groupName' --output text); do
-  case "$g" in *-Canary|*-Prod) aws iot delete-thing-group --thing-group-name "$g" ;; esac   # rings: Base and every service
-done
-```
-
-### 5. IAM Roles Anywhere
-
-```bash
-for p in $(aws rolesanywhere list-profiles --query "profiles[?name=='iot-fleet-station'].profileId" --output text); do
-  aws rolesanywhere delete-profile --profile-id "$p"
-done
-for a in $(aws rolesanywhere list-trust-anchors --query "trustAnchors[?name=='iot-fleet-station'].trustAnchorId" --output text); do
-  aws rolesanywhere delete-trust-anchor --trust-anchor-id "$a"
-done
-```
-
-### 6. IAM roles and the instance profile
-
-`IoTFleetStationRole` (Step 2.15 or 4.5) and `GreengrassV2TokenExchangeRole` (Step 2.12). A role must lose its policies and instance profiles before it can be deleted. `GreengrassV2TokenExchangeRole` is AWS's suggested default name, so check that nothing else in the account uses it.
-
-```bash
-for r in IoTFleetStationRole GreengrassV2TokenExchangeRole; do
-  aws iam get-role --role-name "$r" >/dev/null 2>&1 || continue
-  for p in $(aws iam list-role-policies --role-name "$r" --query PolicyNames --output text); do
-    aws iam delete-role-policy --role-name "$r" --policy-name "$p"
-  done
-  for a in $(aws iam list-attached-role-policies --role-name "$r" --query 'AttachedPolicies[].PolicyArn' --output text); do
-    aws iam detach-role-policy --role-name "$r" --policy-arn "$a"
-  done
-  for ip in $(aws iam list-instance-profiles-for-role --role-name "$r" --query 'InstanceProfiles[].InstanceProfileName' --output text); do
-    aws iam remove-role-from-instance-profile --instance-profile-name "$ip" --role-name "$r"
-  done
-  aws iam delete-role --role-name "$r"
-done
-aws iam delete-instance-profile --instance-profile-name IoTFleetStationRole 2>/dev/null || true
-```
-
-If the old management station ran on EC2, terminate that instance (or detach the profile from it) first.
-
-### 7. S3 buckets
-
-The data and artifact buckets are versioned, so emptying them means deleting every object **version** and delete marker, not only the current objects. The easiest way is the S3 console: select the bucket, choose **Empty**, confirm, then **Delete**. From the CLI:
-
-```bash
-empty_bucket() {   # deletes every object version and delete marker, 1,000 at a time
-  local b="$1" batch
-  while batch="$(aws s3api list-object-versions --bucket "$b" --no-paginate --max-keys 1000 --output json | python3 -c '
-import json, sys
-d = json.load(sys.stdin)
-objs = [{"Key": o["Key"], "VersionId": o["VersionId"]} for o in (d.get("Versions") or []) + (d.get("DeleteMarkers") or [])][:1000]
-print(json.dumps({"Objects": objs, "Quiet": True}) if objs else "")')" && [ -n "$batch" ]; do
-    aws s3api delete-objects --bucket "$b" --delete "$batch" >/dev/null
-  done
-}
-for b in "iot-fleet-artifacts-$ACCT"; do
-  aws s3api head-bucket --bucket "$b" 2>/dev/null || continue
-  empty_bucket "$b" && aws s3api delete-bucket --bucket "$b"
-done
-```
-
-### 8. CloudWatch log groups
-
-The devices' log forwarder created these:
-
-```bash
-for g in $(aws logs describe-log-groups --log-group-name-prefix /aws/greengrass --query 'logGroups[].logGroupName' --output text); do
-  aws logs delete-log-group --log-group-name "$g"
-done
-```
-
-### 9. Fleet-account alerts (Step 2.14)
-
-The inventory lists rules named `iot-fleet-access-*` and a topic `iot-fleet-access-alerts`. The audit trail is the organization trail in the management account, so there is nothing to remove for it here. Leave any other trail alone.
-
-```bash
-for r in $(printf '%s\n' us-east-1 "$AWS_REGION" "$IDC_REGION" | sort -u); do
-  for rule in $(aws --region "$r" events list-rules --name-prefix iot-fleet-access- --query 'Rules[].Name' --output text); do
-    for id in $(aws --region "$r" events list-targets-by-rule --rule "$rule" --query 'Targets[].Id' --output text); do
-      aws --region "$r" events remove-targets --rule "$rule" --ids "$id"
-    done
-    aws --region "$r" events delete-rule --name "$rule"
-  done
-  for t in $(aws --region "$r" sns list-topics --query "Topics[?ends_with(TopicArn,':iot-fleet-access-alerts')].TopicArn" --output text); do
-    aws --region "$r" sns delete-topic --topic-arn "$t"
-  done
-done
-```
-
-The SNS email subscriptions go with the topics. the fleet's service control policy lets only an `AdministratorAccess` session make these deletions, so do them in an `AdministratorAccess` session.
-
-### 10. Check nothing is left
-
-Run the [inventory](#take-an-inventory-first) again. Every command should print nothing (or `None`), apart from anything you deliberately kept.
-
-## Organization-level resources
-
-Only to remove these for good. Use the console in the management account, as `IoTFleetOrgAdministrator`. Redoing Steps 2.13 and 2.14 repairs them, so you don't need to delete them before a normal reset.
-
-| Resource | How to remove it |
+| Part | Removes |
 |---|---|
-| SCP `IoTFleetGuardrails` | **Organizations → Policies → Service control policies →** `IoTFleetGuardrails` → **Targets**: detach it from the fleet account, then delete it. The fleet account keeps AWS's `FullAWSAccess`: an account must always have at least one SCP. Leave SCPs enabled unless you use them nowhere else |
-| Organization trail `iot-fleet-org-trail` | **CloudTrail → Trails** (in its home region) → delete. Then empty and delete the bucket `iot-fleet-org-cloudtrail-<management account>` (`empty_bucket` above works). Delete trails before closing any account: CloudTrail trails keep delivering after an account is closed |
-| Alerts | in `us-east-1`, the Identity Center region and the fleet region: the `iot-fleet-access-*` EventBridge rules (remove the `email` target first) and the `iot-fleet-access-alerts` topic, as in [part 9](#9-fleet-account-alerts-step-214) |
-| Permission sets `IoTFleetIoTAdministrator`, `IoTFleetReadOnly`, `IoTFleetBreakGlass` | **IAM Identity Center → AWS accounts →** the fleet account: remove their assignments. Then delete the sets |
-| CloudTrail trusted access | only if nothing else uses it: **Organizations → Services → CloudTrail → Disable trusted access** |
+| 1. Greengrass | deployments to the rings (active ones cancelled first), `edge-*` core devices, every version of the `com.ne2z.*` components |
+| 2. Tunnels and jobs | open tunnels to `edge-*` things, `iotfleet-*` jobs, and the rings' Greengrass deployment jobs |
+| 3. Things and certificates | `edge-*` things (their certificates detached), then the fleet's certificates: attached to an `edge-*` thing, carrying the device policy, or REVOKED and attached to nothing. Each is detached from its policies, set INACTIVE unless already REVOKED, and deleted |
+| 4. IoT setup | the device IoT policy and its versions, the role alias, the rings (`*-Canary`, `*-Prod`) |
+| 5. Roles Anywhere | the profile and trust anchor `iot-fleet-station` |
+| 6. IAM | `IoTFleetStationRole` and its instance profile, and `GreengrassV2TokenExchangeRole`, each with its policies |
+| 7. S3 | the artifact bucket, every object version and delete marker included |
+| 8. Logs | the `/aws/greengrass/*` log groups |
 
-## Closing the fleet account instead
+Detaching is asynchronous: if a thing or certificate refuses to go, wait a minute and run the script again. If the old management station ran on EC2, terminate that instance (or detach its instance profile) first.
 
-Closing the fleet account and creating a new one gives a perfectly clean account, but it has costs, so clean in place for routine resets:
+The script acts on names, not on a record of what it created. That is why the lab wants an account of its own: anything else in it called `edge-*`, `com.ne2z.*`, `*-Canary`, `*-Prod` or `/aws/greengrass/*` goes too. `GreengrassV2TokenExchangeRole` is AWS's suggested default name, so check that nothing else in the account uses it.
 
-- **Quota.** A closed member account still counts toward the Organization's account quota for its 90-day post-closure period. The default quota is 10 accounts, and new Organizations may get fewer. A few resets can use it up.
-- **Email.** A closed account's root email address can't be used for another AWS account. Change it before closing if you want to reuse it.
-- **Trails.** Delete the account's own CloudTrail trails first. They keep delivering after closure.
-- **Removal from the Organization.** The account stays in the Organization, marked `CLOSED`, until it's permanently closed.
+## Closing the account instead
 
-Details: [Closing a member account](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_accounts_close.html), [Close an AWS account](https://docs.aws.amazon.com/accounts/latest/reference/manage-acct-closing.html), [Organizations quotas](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_reference_limits.html).
+Closing the AWS account and creating a new one also gives a clean slate, but a closed account's root email address can't be reused for a new account, and the account stays visible for its 90-day post-closure period. Cleaning in place with the teardown script is quicker for routine resets. Details: [Close an AWS account](https://docs.aws.amazon.com/accounts/latest/reference/manage-acct-closing.html).
 
 ## Administrator workstation
 
@@ -303,9 +80,9 @@ Details: [Closing a member account](https://docs.aws.amazon.com/organizations/la
 **Reusing a VM:**
 
 ```bash
-# AWS profiles and cached sign-ins
-aws configure list-profiles                     # remove the fleet and fleet-old sections from ~/.aws/config
-rm -rf ~/.aws/sso/cache ~/.aws/cli/cache
+# AWS profile and cached sign-in
+aws logout --profile fleet                      # deletes the cached aws login credentials
+aws configure list-profiles                     # remove the fleet section from ~/.aws/config
 # local state in the clone: env.sh, ca.pem, build/, ssh/, releases history, enrollments ...
 git -C ~/source/iot-fleet clean -ndX           # preview: lists only files .gitignore covers
 git -C ~/source/iot-fleet clean -fdX           # delete them
@@ -339,7 +116,7 @@ After the new images are built: record their states (`workstation/hostupdate.sh 
 
 ## Management station
 
-**New VM:** follow [Part 4](FIRST-TIME-SETUP.md#part-4-the-management-station). The installer creates new CAs, a new SSH key and new enrollment state.
+**New VM:** follow [Part 3](FIRST-TIME-SETUP.md#part-3-the-management-station). The installer creates new CAs, a new SSH key and new enrollment state.
 
 **The old VM:** delete it and its disk. `/etc/iot-fleet/private` holds the old station CA and Roles Anywhere CA keys, and `/var/lib/iot-fleet` holds the SSH key that old device images accept. With the AWS side removed they open nothing in AWS, but there's no reason to keep them.
 
@@ -349,7 +126,7 @@ Every device must be reflashed with an image built from the **new** management s
 
 ## Then
 
-Start at [FIRST-TIME-SETUP.md](FIRST-TIME-SETUP.md): Step 2.7 (the Organization and its accounts stay). When you install the new management station, put the saved `DEVICE_EXTRA_BUCKETS` back in its `station.env`.
+Start at [FIRST-TIME-SETUP.md](FIRST-TIME-SETUP.md), Step 2.3: the account and your IAM user stay. If you kept the workstation's `env.sh`, Step 2.4 (sign in) is the first one to run. When you install the new management station, put the saved `DEVICE_EXTRA_BUCKETS` back in its `station.env`.
 
 Before the first Base release:
 1. Build both images from the new station's bundle ([DEVICE-SETUP.md](DEVICE-SETUP.md)).

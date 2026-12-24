@@ -5,7 +5,7 @@
 #
 # Renders and lints the named policy kinds with the role's fleet helper (`fleetpy`).
 # No AWS calls. Each role passes only the kinds it has any business reading:
-#   workstation/lib/policy.sh   every policy, including the people and organization ones
+#   workstation/lib/policy.sh   every policy, including the station role and its trust
 #   mgt-station/ops/policy.sh   the device and artifact policies only
 render_policies() {
   local out="$1" k; shift
